@@ -782,6 +782,40 @@ def trialtable_from_xlsx(xlsx_path, sheet_name, out_dir):
     return out
 
 
+def subject_ids_from_xlsx(xlsx_path, sheet_name):
+    """Read {'a': sid_a, 'b': sid_b} from the 'Subject ID' row of a SubInfo2 sheet.
+
+    Finds the cell labelled 'Subject ID' (Column B in SubInfo2.xlsx) and reads
+    person 'a' from the next column (Column C) and person 'b' from the following
+    column (Column D). Strips whitespace and trailing 'A'/'B' suffixes on IDs
+    such as 's01A' -> 's01', 's02B' -> 's02' while keeping 's07' unchanged.
+    Raises ValueError if the row or either subject ID is missing.
+    """
+    import re
+    import openpyxl
+    ws = openpyxl.load_workbook(xlsx_path, data_only=True)[sheet_name]
+
+    def _clean(val):
+        if val is None:
+            return ''
+        s = str(val).strip()
+        m = re.match(r'^([A-Za-z]*\d+)[ABab]$', s)
+        return m.group(1) if m else s
+
+    for row in ws.iter_rows():
+        for cell in row:
+            if isinstance(cell.value, str) and cell.value.strip() == 'Subject ID':
+                raw_a = ws.cell(row=cell.row, column=cell.column + 1).value
+                raw_b = ws.cell(row=cell.row, column=cell.column + 2).value
+                sid_a, sid_b = _clean(raw_a), _clean(raw_b)
+                if not sid_a or not sid_b:
+                    raise ValueError(
+                        f'sheet {sheet_name!r}: incomplete Subject ID row '
+                        f'(a={raw_a!r}, b={raw_b!r})')
+                return {'a': sid_a, 'b': sid_b}
+    raise ValueError(f'sheet {sheet_name!r}: no "Subject ID" row found')
+
+
 def load_condition_table(csv_path):
     """Processed condition table for the event-scored sessions.
 
@@ -794,10 +828,11 @@ def load_condition_table(csv_path):
     df = df.rename(columns=dict(zip(df.columns[:7], [
         'trial', 'rand', 'distance_m', 'package', 'pose',
         'rep1_status', 'rep2_status'])))
-    df['package'] = df['package'].str.strip().str.lower()
+    df['package'] = df['package'].fillna('').astype(str).str.strip().str.lower()
     df['package_code'] = df['package'].map(PACKAGE_CODE)
+    df['pose'] = df['pose'].fillna('').astype(str).str.strip().str.lower()
     for col in ('rep1_status', 'rep2_status'):
-        df[col] = df[col].fillna('').str.strip()
+        df[col] = df[col].fillna('').astype(str).str.strip()
     return df
 
 
@@ -904,11 +939,14 @@ def expected_bouts(processed_trialtable, reps=2, walkers_per_rep=2,
         rep_trial.sort(key=lambda rt: (rt[1], rt[0]))
     for rep, i in rep_trial:
         tr = processed_trialtable.iloc[i]
+        raw_pose = tr['pose'] if 'pose' in tr.index else ''
+        pose = '' if pd.isna(raw_pose) else str(raw_pose).strip().lower()
         for bout in range(1, walkers_per_rep + 1):
             rows.append({'trial': int(tr['trial']), 'rep': rep, 'bout': bout,
                          'distance_m': float(tr['distance_m']),
                          'package': tr['package'],
                          'package_code': tr['package_code'],
+                         'pose': pose,
                          'status': tr[f'rep{rep}_status']})
     return pd.DataFrame(rows)
 
@@ -1258,7 +1296,8 @@ def align_snips_to_trial_table(feet, snips, processed_trialtable, pad_seconds=1.
             'extra': measured.iloc[extra_idx]}
 
 
-def assign_walkers_by_protocol(feet, result, first_walker='a'):
+def assign_walkers_by_protocol(feet, result, first_walker='a',
+                               subject_ids=None, session_tag=None):
     """Fix walker assignment from the protocol's walking order.
 
     align_snips_to_trial_table() names each bout's walker after the single
@@ -1274,18 +1313,44 @@ def assign_walkers_by_protocol(feet, result, first_walker='a'):
     reaction_s / jumped_gun are recomputed, since they follow the walker's
     feet. The snip-to-trial matching itself is NOT redone.
 
+    On EVERY row (including missed bouts, where protocol order is still known),
+    also populates:
+      - `session`: `session_tag` (or '' if omitted)
+      - `imu_person`: 'A' or 'B' (hardware IMU set worn)
+      - `participant_id`: canonical study-wide ID from `subject_ids` (e.g.
+        {'a': 's07', 'b': 's08'}), or auto-derived from `session_tag` when it
+        matches 'sNN_sMM' (explicit `subject_ids` always wins; '' if unknown).
+
     Returns a new result dict (the input is not modified) whose 'aligned'
-    table gains 'walker_auto' (the excursion-based label) and
-    'walker_changed' (True where the protocol disagreed). Missed bouts (no
-    snip) are left untouched.
+    table gains 'walker_auto' (the excursion-based label), 'walker_changed'
+    (True where the protocol disagreed), 'session', 'imu_person', and
+    'participant_id'. Missed bouts' `walker` column is left untouched.
     """
+    import re
     if first_walker not in ('a', 'b'):
         raise ValueError("first_walker must be 'a' or 'b'")
     other = {'a': 'b', 'b': 'a'}[first_walker]
+    if subject_ids is not None:
+        sid_map = {str(k).strip().lower(): str(v).strip()
+                   for k, v in subject_ids.items()}
+    elif session_tag is not None:
+        m = re.match(r'^(s\d+)_(s\d+)$', str(session_tag).strip(), re.IGNORECASE)
+        sid_map = {'a': m.group(1), 'b': m.group(2)} if m else {}
+    else:
+        sid_map = {}
+
     measured = result['measured']
     if 'align_max_m' not in measured.columns and 'distance_m' in measured.columns:
         measured = measured.rename(columns={'distance_m': 'align_max_m'})
     aligned = _upgrade_columns(result['aligned'])
+    if session_tag is not None:
+        aligned['session'] = str(session_tag)
+    elif 'session' not in aligned.columns:
+        aligned['session'] = ''
+    persons = [first_walker if (r['rep'] == 1) == (r['bout'] == 1) else other
+               for _, r in aligned.iterrows()]
+    aligned['imu_person'] = [p.upper() for p in persons]
+    aligned['participant_id'] = [sid_map.get(p, '') for p in persons]
     aligned['walker_auto'] = aligned['walker']
     aligned['walker_changed'] = False
     for i, row in aligned[aligned['snip'].notna()].iterrows():
@@ -1411,6 +1476,264 @@ def add_gait_timing(feet, aligned, only=None, resnug=True, cache=None):
     return out
 
 
+def _rotated_foot_xy(res, side):
+    """Per-foot (lat_m, fwd_m, gi, end_i) rotated identically to draw_overhead().
+
+    Rotates each foot's common-frame XY track around the snug gait start `gi`
+    so the vector from `gi` to the farthest walking footfall `end_i` points
+    straight along +fwd (and lat is offset by +/- initial_separation/2). Thus
+    fwd_m[gi] == 0 and fwd_m[end_i] == overhead_travel(res)[side].
+    Returns None when the foot has no xyz trajectory.
+    """
+    steps = res['steps']
+    xyz = steps.get(f'{side}_xyz')
+    if xyz is None or not len(xyz):
+        return None
+    xy = np.asarray(xyz[:, :2], float)
+    snap = steps.get('start_snap')
+    g = int(snap) if snap is not None else int(res.get('t_ref', 0))
+    gi = g if 0 <= g < len(xy) else 0
+    ff = res['sides'][side].get('ff_idx')
+    ff = np.asarray(ff, int) if ff is not None else np.zeros(0, int)
+    ff = ff[(ff >= gi) & (ff < len(xy))]
+    if len(ff):
+        dist = np.hypot(*(xy[ff] - xy[gi]).T)
+        end_i = int(ff[np.argmax(dist)])
+    else:
+        end_i = len(xy) - 1
+    start = xy[gi].copy()
+    d = xy[end_i] - start
+    alpha = np.pi / 2 - np.arctan2(d[1], d[0])
+    c, s = np.cos(alpha), np.sin(alpha)
+    sep = float(res.get('initial_separation', 0.2))
+    sign = -1.0 if side == 'left' else 1.0
+    rel = xy - start
+    rx = rel[:, 0] * c - rel[:, 1] * s + sign * sep / 2.0
+    ry = rel[:, 0] * s + rel[:, 1] * c
+    return rx, ry, gi, end_i
+
+
+def export_step_and_trajectory_tables(feet, aligned, out_dir, session_tag,
+                                      resnug=True, traj_fmt='csv.gz',
+                                      initial_separation=0.2,
+                                      anchor_mode='firstonly'):
+    """Export per-step speed/displacement and continuous 128 Hz trajectory tables.
+
+    For every matched bout in `aligned` (finite start_s & stop_s, both feet
+    present), runs `bout_sync_strides_steps()` with the exact same parameters
+    as `add_gait_timing()`, rotates each foot identically to `draw_overhead()`
+    (re-origined to 0 m at snug gait start `gi` toward farthest walking
+    footfall `end_i`), and writes two tidy files into `out_dir`:
+
+      1. `brock_<session_tag>_steps.csv`: one zero-anchor row (`step_num=0`)
+         plus one row per step (`step_num=1..N`).
+      2. `brock_<session_tag>_trajectories.<traj_fmt>`: continuous trajectory
+         clipped to `t >= 0` (`traj_fmt` in {'csv.gz', 'csv', 'parquet'}).
+
+    Returns {'steps_path', 'trajectories_path', 'steps_df', 'trajectories_df'}.
+    """
+    if traj_fmt not in ('csv.gz', 'csv', 'parquet'):
+        raise ValueError("traj_fmt must be 'csv.gz', 'csv', or 'parquet'")
+    os.makedirs(out_dir, exist_ok=True)
+    steps_path = os.path.join(out_dir, f'brock_{session_tag}_steps.csv')
+    trajectories_path = os.path.join(
+        out_dir, f'brock_{session_tag}_trajectories.{traj_fmt}')
+
+    step_cols = [
+        'session', 'trial', 'rep', 'bout', 'participant_id', 'imu_person',
+        'distance_m', 'package', 'pose', 'manual',
+        'step_num', 'leading_foot', 't_start_s', 't_end_s', 'step_time_s',
+        'step_speed_mps', 'step_length_m', 'step_width_m', 'mid_fwd_m',
+        'pct_time', 'pct_dist',
+    ]
+    traj_cols = [
+        'session', 'trial', 'rep', 'bout', 'participant_id', 'imu_person',
+        'distance_m', 'package', 'pose', 'manual',
+        't_s', 'left_fwd_m', 'right_fwd_m', 'mid_fwd_m',
+        'left_lat_m', 'right_lat_m',
+        'left_speed_mps', 'right_speed_mps', 'mid_speed_mps',
+    ]
+
+    df = _upgrade_columns(aligned)
+    pairs = feet_pairs_from_labels(feet) if feet else {}
+    period = next(iter(feet.values())).period if feet else None
+
+    step_rows = []
+    traj_frames = []
+
+    if period is not None:
+        has_win = df['start_s'].notna() & df['stop_s'].notna()
+        for _, row in df[has_win].iterrows():
+            start_s, stop_s = float(row['start_s']), float(row['stop_s'])
+            if not (np.isfinite(start_s) and np.isfinite(stop_s)):
+                continue
+            walker = str(row['walker']) if pd.notna(row.get('walker')) else ''
+            person = walker.rsplit('_', 1)[-1].lower() if walker else ''
+            if person not in ('a', 'b'):
+                ip = row.get('imu_person')
+                person = str(ip).strip().lower() if pd.notna(ip) else ''
+            subject = {'a': 's1', 'b': 's2'}.get(person)
+            if not (subject and (subject, 'left') in pairs
+                    and (subject, 'right') in pairs):
+                continue
+            manual = bool(row.get('manual', False) == True)
+            expected_m = (float(row['distance_m'])
+                          if pd.notna(row.get('distance_m')) else None)
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    r = bout_sync_strides_steps(
+                        pairs, subject,
+                        int(start_s / period), int(stop_s / period), period,
+                        initial_separation=initial_separation,
+                        anchor_mode=anchor_mode,
+                        manual=manual, resnug=resnug,
+                        expected_m=expected_m)
+            except Exception:
+                continue
+
+            l_rot = _rotated_foot_xy(r, 'left')
+            r_rot = _rotated_foot_xy(r, 'right')
+            if l_rot is None or r_rot is None:
+                continue
+            left_lat, left_fwd, _, _ = l_rot
+            right_lat, right_fwd, _, _ = r_rot
+            n_pts = min(len(left_fwd), len(right_fwd), len(r['t']))
+            if n_pts == 0:
+                continue
+            left_fwd, right_fwd = left_fwd[:n_pts], right_fwd[:n_pts]
+            left_lat, right_lat = left_lat[:n_pts], right_lat[:n_pts]
+            mid_fwd = 0.5 * (left_fwd + right_fwd)
+
+            t_ref = int(np.clip(r['t_ref'], 0, n_pts - 1))
+            t_arr = np.asarray(r['t'][:n_pts], float)
+            gait_duration_s = float((r['end_abs'] - r['t0_abs']) * period)
+            walked_m = float(imu.overhead_travel(r)['mean'])
+
+            raw_sess = row.get('session')
+            sess = (str(raw_sess).strip()
+                    if raw_sess is not None and pd.notna(raw_sess)
+                    and str(raw_sess).strip() else str(session_tag))
+            raw_pid = row.get('participant_id')
+            pid = (str(raw_pid).strip()
+                   if raw_pid is not None and pd.notna(raw_pid) else '')
+            raw_ip = row.get('imu_person')
+            imu_person = (str(raw_ip).strip().upper()
+                          if raw_ip is not None and pd.notna(raw_ip)
+                          and str(raw_ip).strip() else person.upper())
+            raw_pkg = row.get('package')
+            pkg = (str(raw_pkg).strip()
+                   if raw_pkg is not None and pd.notna(raw_pkg) else '')
+            raw_pose = row.get('pose')
+            pose = (str(raw_pose).strip()
+                    if raw_pose is not None and pd.notna(raw_pose) else '')
+            meta = {
+                'session': sess,
+                'trial': int(row['trial']),
+                'rep': int(row['rep']),
+                'bout': int(row['bout']),
+                'participant_id': pid,
+                'imu_person': imu_person,
+                'distance_m': (float(row['distance_m'])
+                               if pd.notna(row.get('distance_m')) else np.nan),
+                'package': pkg,
+                'pose': pose,
+                'manual': manual,
+            }
+
+            # Zero-anchor row (step_num = 0) matching the SVG step-speed curve
+            step_rows.append({
+                **meta,
+                'step_num': 0,
+                'leading_foot': '',
+                't_start_s': 0.0,
+                't_end_s': 0.0,
+                'step_time_s': 0.0,
+                'step_speed_mps': 0.0,
+                'step_length_m': 0.0,
+                'step_width_m': np.nan,
+                'mid_fwd_m': 0.0,
+                'pct_time': 0.0,
+                'pct_dist': 0.0,
+            })
+
+            steps = r['steps']
+            n_steps = len(steps['time'])
+            for k in range(n_steps):
+                s_idx = int(steps['start_idx'][k])
+                e_idx = int(steps['end_idx'][k])
+                t_start = float((s_idx - t_ref) * period)
+                t_end = float((e_idx - t_ref) * period)
+                e_clamped = int(np.clip(e_idx, 0, n_pts - 1))
+                mf = float(mid_fwd[e_clamped])
+                pct_t = (100.0 * t_end / gait_duration_s
+                         if np.isfinite(gait_duration_s) and gait_duration_s > 0
+                         else np.nan)
+                pct_d = (100.0 * mf / walked_m
+                         if np.isfinite(walked_m) and walked_m > 0
+                         else np.nan)
+                step_rows.append({
+                    **meta,
+                    'step_num': k + 1,
+                    'leading_foot': str(steps['leading_foot'][k]),
+                    't_start_s': t_start,
+                    't_end_s': t_end,
+                    'step_time_s': float(steps['time'][k]),
+                    'step_speed_mps': float(steps['frwd_speed'][k]),
+                    'step_length_m': float(steps['length'][k]),
+                    'step_width_m': float(steps['width'][k]),
+                    'mid_fwd_m': mf,
+                    'pct_time': pct_t,
+                    'pct_dist': pct_d,
+                })
+
+            # Continuous trajectories clipped to t >= 0 (from t_ref to slice end)
+            t_clip = t_arr[t_ref:n_pts]
+            m = len(t_clip)
+            if m > 0:
+                l_vm = np.asarray(r['sides']['left']['Vm'][t_ref:n_pts], float)
+                r_vm = np.asarray(r['sides']['right']['Vm'][t_ref:n_pts], float)
+                traj_frames.append(pd.DataFrame({
+                    'session': [meta['session']] * m,
+                    'trial': np.full(m, meta['trial'], dtype=int),
+                    'rep': np.full(m, meta['rep'], dtype=int),
+                    'bout': np.full(m, meta['bout'], dtype=int),
+                    'participant_id': [meta['participant_id']] * m,
+                    'imu_person': [meta['imu_person']] * m,
+                    'distance_m': np.full(m, meta['distance_m'], dtype=float),
+                    'package': [meta['package']] * m,
+                    'pose': [meta['pose']] * m,
+                    'manual': np.full(m, meta['manual'], dtype=bool),
+                    't_s': t_clip,
+                    'left_fwd_m': left_fwd[t_ref:n_pts],
+                    'right_fwd_m': right_fwd[t_ref:n_pts],
+                    'mid_fwd_m': mid_fwd[t_ref:n_pts],
+                    'left_lat_m': left_lat[t_ref:n_pts],
+                    'right_lat_m': right_lat[t_ref:n_pts],
+                    'left_speed_mps': l_vm,
+                    'right_speed_mps': r_vm,
+                    'mid_speed_mps': 0.5 * (l_vm + r_vm),
+                }))
+
+    steps_df = pd.DataFrame(step_rows, columns=step_cols)
+    trajectories_df = (pd.concat(traj_frames, ignore_index=True)
+                       if traj_frames else pd.DataFrame(columns=traj_cols))
+
+    steps_df.to_csv(steps_path, index=False)
+    if traj_fmt == 'csv.gz':
+        trajectories_df.to_csv(trajectories_path, index=False, compression='gzip')
+    elif traj_fmt == 'csv':
+        trajectories_df.to_csv(trajectories_path, index=False)
+    else:
+        trajectories_df.to_parquet(trajectories_path, index=False)
+
+    return {
+        'steps_path': steps_path,
+        'trajectories_path': trajectories_path,
+        'steps_df': steps_df,
+        'trajectories_df': trajectories_df,
+    }
+
+
 def _stop_note(res, manual=False):
     """(text, is_warning) describing the stop check / Fix A / Fix B of a bout."""
     fix = ''
@@ -1441,7 +1764,19 @@ def _bout_title(row, walked_m=None, came_back=False):
     number used ONLY to match snips to trials, before anything is measured;
     it includes pre/post-walk motion and drift, so it is usually larger than
     the drawn walk)."""
-    txt = (f"rep {int(row['rep'])} bout {int(row['bout'])}: {row['walker']} "
+    walker = str(row['walker']) if pd.notna(row.get('walker')) else ''
+    pid = row.get('participant_id')
+    pid_str = str(pid).strip() if pid is not None and pd.notna(pid) else ''
+    if pid_str:
+        ip = row.get('imu_person')
+        imu_p = (str(ip).strip().upper()
+                 if ip is not None and pd.notna(ip) and str(ip).strip()
+                 else (walker.rsplit('_', 1)[-1].upper() if walker else ''))
+        who = (f"{pid_str} ({imu_p}) / {walker}" if imu_p else
+               f"{pid_str} / {walker}")
+    else:
+        who = walker
+    txt = (f"rep {int(row['rep'])} bout {int(row['bout'])}: {who} "
            f"walks - target {row['distance_m']:.1f} m")
     if walked_m is not None and np.isfinite(walked_m):
         txt += f", walked {walked_m:.1f} m (as drawn)"
@@ -1555,6 +1890,18 @@ def _render_inspect_block(axes5, feet, pairs, row, period,
                         ha='center', va='top')
         reaction_s = (t0_abs - i0) * period    # Start press -> snug t=0
         duration_s = (res['end_abs'] - t0_abs) * period
+        start_from = res.get('window', {}).get('start_from', 'snug')
+        start_label = ('Snug start' if start_from == 'snug' else
+                       'Manual start' if start_from == 'pinned' else
+                       'Walk onset')
+        for ax in axes5[2:]:
+            ax.axvline(0.0, color='tab:green', lw=1.6, ls='-',
+                       label=start_label, zorder=4)
+        ax_acc.annotate(start_label, xy=(0.0, .83),
+                        xycoords=('data', 'axes fraction'),
+                        xytext=(6, 0), textcoords='offset points',
+                        ha='left', va='top', color='tab:green', fontsize=8,
+                        fontweight='bold', bbox=dict(fc='white', ec='none', alpha=.8))
         # the end is only un-snugged in legacy (resnug=False) manual/dragged use
         end_is_manual = (not resnug and
                          (i1_abs is not None or row.get('manual', False) == True))
@@ -1576,8 +1923,13 @@ def _render_inspect_block(axes5, feet, pairs, row, period,
         stop_note, stop_warn = _stop_note(res, manual=end_is_manual or
                                           row.get('manual', False) == True
                                           or i1_abs is not None)
+        start_status = (f'start snugged (reaction ≈ {reaction_s:+.2f} s)'
+                        if start_from == 'snug' else
+                        f'manual start (reaction ≈ {reaction_s:+.2f} s)'
+                        if start_from == 'pinned' else
+                        f'walk onset (reaction ≈ {reaction_s:+.2f} s)')
         ax_acc.text(0.01, 0.04,
-                    f'reaction ≈ {reaction_s:.2f} s, '
+                    f'{start_status}, '
                     f'gait duration ≈ {duration_s:.1f} s; '
                     + (f'end trimmed {trimmed_s:.2f} s' if not end_is_manual
                        else 'manual end') + stop_note,
@@ -1611,6 +1963,25 @@ def _inspect_rows(aligned, trial, rep=None):
                          + ': no matched bouts in the aligned table - '
                          'nothing to draw')
     return rows
+
+
+def _trial_condition_parts(row, include_distance=True):
+    """Non-empty condition labels for a trial row: ['12 m', 'package: large', 'pose: waist'].
+
+    Uses .get() so pre-existing cached CSVs missing 'package' or 'pose' work cleanly.
+    """
+    parts = []
+    if include_distance:
+        dist = row.get('distance_m')
+        if dist is not None and pd.notna(dist):
+            parts.append(f'{float(dist):g} m')
+    pkg = row.get('package')
+    if pkg is not None and pd.notna(pkg) and str(pkg).strip():
+        parts.append(f'package: {str(pkg).strip()}')
+    pose = row.get('pose')
+    if pose is not None and pd.notna(pose) and str(pose).strip():
+        parts.append(f'pose: {str(pose).strip()}')
+    return parts
 
 
 def _build_inspect_figure(feet, aligned, trial, rep=None, session_tag='',
@@ -1682,8 +2053,11 @@ def _build_inspect_figure(feet, aligned, trial, rep=None, session_tag='',
                                         initial_separation=initial_separation,
                                         anchor_mode=anchor_mode)
             _decimate_lines(axes5, plot_every)
+            g0 = res['t0_abs'] * period if res is not None else None
+            g1 = res['end_abs'] * period if res is not None else None
             shade = _shade_overview_bout(ov_ax, row, float(row['start_s']),
-                                         float(row['stop_s']))
+                                         float(row['stop_s']),
+                                         gait_start_s=g0, gait_end_s=g1)
             blocks.append({'axes5': list(axes5), 'row': row, 'res': res,
                            'ov_ax': ov_ax, 'shade': shade,
                            'context': context})
@@ -1691,6 +2065,9 @@ def _build_inspect_figure(feet, aligned, trial, rep=None, session_tag='',
     title = f'{session_tag} trial {int(trial)}'.strip()
     if rep is not None:
         title += f' rep {int(rep)}'
+    cond = _trial_condition_parts(rows.iloc[0], include_distance=True)
+    if cond:
+        title += ' \u2014 ' + ' \u00b7 '.join(cond)
     fig.suptitle(title, y=1 - 0.1 / fig_h, va='top')
     return fig, blocks
 
@@ -1932,19 +2309,34 @@ OVERVIEW_COLOR = {'a': 'black', 'b': 'tab:green'}   # person 1 / person 2
 
 def _neighbor_bouts(aligned, trial, rep, lo, hi):
     """Other trial-reps' bouts with a window overlapping [lo, hi] session s:
-    [(label 'T2 b1 (A)', start_s, stop_s, color), ...]. Missed bouts (no
-    window) are left out; works at the session's first and last trials."""
+    [(label 'T2 b1 (A)', start_s, stop_s, color), ...]. Prefers analyzed
+    gait_start_s/gait_end_s when present and finite, falling back to raw
+    start_s/stop_s. Missed bouts (no window) are left out; works at the
+    session's first and last trials."""
     if aligned is None:
         return []
-    a = aligned[aligned['start_s'].notna() & aligned['stop_s'].notna()]
+    a = aligned[aligned['start_s'].notna() & aligned['stop_s'].notna()].copy()
     a = a[~((a['trial'] == trial) & (a['rep'] == rep))]
-    a = a[(a['stop_s'] >= lo) & (a['start_s'] <= hi)]
+    if a.empty:
+        return []
+    if 'gait_start_s' in a.columns and 'gait_end_s' in a.columns:
+        gs = pd.to_numeric(a['gait_start_s'], errors='coerce')
+        ge = pd.to_numeric(a['gait_end_s'], errors='coerce')
+        use_gait = np.isfinite(gs) & np.isfinite(ge)
+        nb_start = np.where(use_gait, gs, a['start_s'].astype(float))
+        nb_end = np.where(use_gait, ge, a['stop_s'].astype(float))
+    else:
+        nb_start = a['start_s'].astype(float).to_numpy()
+        nb_end = a['stop_s'].astype(float).to_numpy()
+    a['nb_start'] = nb_start
+    a['nb_end'] = nb_end
+    a = a[(a['nb_end'] >= lo) & (a['nb_start'] <= hi)]
     out = []
-    for r in a.sort_values('start_s').itertuples():
+    for r in a.sort_values('nb_start').itertuples():
         w = str(r.walker) if pd.notna(r.walker) else ''
         who = f' ({w[-1].upper()})' if w else ''
-        out.append((f'T{int(r.trial)} b{int(r.bout)}{who}', float(r.start_s),
-                    float(r.stop_s),
+        out.append((f'T{int(r.trial)} b{int(r.bout)}{who}',
+                    float(r.nb_start), float(r.nb_end),
                     NEIGHBOR_COLORS[int(r.trial) % len(NEIGHBOR_COLORS)]))
     return out
 
@@ -1974,16 +2366,54 @@ def _bout_window_s(row, st, period):
     return start, stop
 
 
-def _shade_overview_bout(ax, row, start_s, stop_s):
-    """Shade + label one bout's window on the overview; returns the artists."""
-    person = str(row['walker'])[-1]
+def _shade_overview_bout(ax, row, start_s, stop_s, gait_start_s=None,
+                         gait_end_s=None):
+    """Shade + label one bout's window on the overview; returns all artists.
+
+    Shades the post-algorithm analyzed gait window `[gait_start_s, gait_end_s]`
+    when both are finite (else `[start_s, stop_s]`) with solid borders and a
+    high-contrast bold white-boxed label. When the raw button-press window
+    `[start_s, stop_s]` differs from the analyzed gait by > 0.5 s on either
+    side, also draws a subtle lighter dashed band for the raw press window.
+    """
+    walker = str(row.get('walker', '')) if pd.notna(row.get('walker')) else ''
+    person = walker[-1].lower() if walker else ''
+    if person not in ('a', 'b'):
+        ip = row.get('imu_person')
+        person = str(ip).strip().lower() if ip is not None and pd.notna(ip) else ''
     color = OVERVIEW_COLOR.get(person, '0.5')
-    arts = [ax.axvspan(start_s, stop_s, color=color, alpha=0.10, lw=0),
-            ax.text(start_s, 0.98,
-                    f" r{int(row['rep'])} b{int(row['bout'])} "
-                    f"({person.upper()})",
-                    transform=ax.get_xaxis_transform(), va='top',
-                    fontsize=7, color=color)]
+    who = person.upper() if person else '?'
+
+    has_gait = (gait_start_s is not None and gait_end_s is not None
+                and np.isfinite(gait_start_s) and np.isfinite(gait_end_s))
+    g0, g1 = ((float(gait_start_s), float(gait_end_s))
+              if has_gait else (float(start_s), float(stop_s)))
+
+    arts = []
+    if (np.isfinite(start_s) and np.isfinite(stop_s)
+            and (abs(float(start_s) - g0) > 0.5
+                 or abs(float(stop_s) - g1) > 0.5)):
+        arts.append(ax.axvspan(float(start_s), float(stop_s), color=color,
+                               alpha=0.06, lw=0))
+        for t_raw in (float(start_s), float(stop_s)):
+            arts.append(ax.axvline(t_raw, color=color, lw=0.9, ls='--',
+                                   alpha=0.55))
+
+    arts.append(ax.axvspan(g0, g1, color=color, alpha=0.18, lw=0))
+    for t_edge in (g0, g1):
+        arts.append(ax.axvline(t_edge, color=color, lw=1.2, ls='-',
+                               alpha=0.85))
+
+    trial_val = row.get('trial') if hasattr(row, 'get') else None
+    prefix = (f"T{int(trial_val)} "
+              if trial_val is not None and pd.notna(trial_val) else "")
+    label = f"{prefix}r{int(row['rep'])} b{int(row['bout'])} ({who})"
+    arts.append(ax.text(
+        g0, 0.98, label,
+        transform=ax.get_xaxis_transform(), va='top', ha='left',
+        fontsize=8, fontweight='bold', color=color, clip_on=True, zorder=6,
+        bbox=dict(boxstyle='round,pad=0.2', fc='white', ec=color,
+                  lw=0.9, alpha=0.95)))
     return arts
 
 
@@ -2157,7 +2587,11 @@ class _DraggableTrial:
         for art in blk.get('shade', []):
             art.remove()
         start, stop = _bout_window_s(row, self.state.get(key, {}), self.period)
-        blk['shade'] = _shade_overview_bout(blk['ov_ax'], row, start, stop)
+        res = blk.get('res')
+        g0 = res['t0_abs'] * self.period if res is not None else None
+        g1 = res['end_abs'] * self.period if res is not None else None
+        blk['shade'] = _shade_overview_bout(blk['ov_ax'], row, start, stop,
+                                            gait_start_s=g0, gait_end_s=g1)
 
     def _say(self, msg):
         self.status.set_text(msg)
@@ -2894,8 +3328,10 @@ def manual_correct(feet, aligned, trials, out_csv='brock_manual_rescore.csv',
             fig, axes = plt.subplots(3, 1, figsize=(12, 8), sharex=True,
                                      dpi=_interactive_dpi(12))
         fig.subplots_adjust(bottom=0.16, hspace=0.08)
+        cond = _trial_condition_parts(group.iloc[0], include_distance=False)
+        cond_txt = (' \u00b7 ' + ' \u00b7 '.join(cond)) if cond else ''
         fig.suptitle(f'{session_tag} trial {trial} rep {rep} '
-                     f'(target {group["distance_m"].iloc[0]:g} m) - inspect / rescore\n'
+                     f'(target {group["distance_m"].iloc[0]:g} m{cond_txt}) - inspect / rescore\n'
                      f'A blue, B orange; other trials coloured + labelled; '
                      f'missed bouts: red dashed = estimated position; '
                      f'thin green/purple = Start/Stop presses', fontsize=10)
