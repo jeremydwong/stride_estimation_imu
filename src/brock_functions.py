@@ -179,6 +179,30 @@ NEIGHBOR_S = 60.0
 NEIGHBOR_COLORS = ('#b35806', '#542788', '#1f78b4', '#c51b7d', '#8c510a',
                    '#2166ac')          # cycled by trial number
 
+# Opt-in per-sensor footfall threshold overrides for loose-mounted sensors,
+# keyed by sensor label in ROLES (e.g. {'right_foot_b': {'W_FF': 60, 'A_FF': 2.0}}).
+# Left empty by default so clean sessions keep strict W_FF=30, A_FF=1 ZUPT.
+FOOTFALL_OVERRIDES: dict = {}
+
+
+def _footfall_kwargs(subject):
+    """Map FOOTFALL_OVERRIDES for `subject` ('s1'->'a', 's2'->'b') to
+    compute_position_two_imus() kwargs (left_W_FF, left_A_FF, right_W_FF,
+    right_A_FF). Returns {} when no overrides apply."""
+    if not FOOTFALL_OVERRIDES:
+        return {}
+    kw = {}
+    for side in ('left', 'right'):
+        label = ROLES.get(f'{subject}_{side}_foot')
+        ov = FOOTFALL_OVERRIDES.get(label) if label else None
+        if not ov:
+            continue
+        if 'W_FF' in ov and ov['W_FF'] is not None:
+            kw[f'{side}_W_FF'] = ov['W_FF']
+        if 'A_FF' in ov and ov['A_FF'] is not None:
+            kw[f'{side}_A_FF'] = ov['A_FF']
+    return kw
+
 
 def chain_back_start(feet, subject, i0, t0, period, floor=None):
     """Fix B. Earliest start of an unbroken chain of committed swings that
@@ -203,7 +227,8 @@ def chain_back_start(feet, subject, i0, t0, period, floor=None):
     b = min(len(lf.Wb), len(rf.Wb), t0 + int(round(END_LOOKAHEAD_S / period)))
     try:
         L, R = imu.compute_position_two_imus(lf.Wb[a:b], lf.Ab[a:b],
-                                             rf.Wb[a:b], rf.Ab[a:b], period)
+                                             rf.Wb[a:b], rf.Ab[a:b], period,
+                                             **_footfall_kwargs(subject))
     except Exception:
         return None
     from stride_imu.inertial import DEFAULT_START_FOOTSPEED_HIGH as hi
@@ -367,6 +392,7 @@ def find_straight_gait_window(feet, subject, i0, i1, period, manual=False,
     n_rec = min(len(feet[(subject, s)].Wb) for s in ('left', 'right'))
     lookahead = int(round(END_LOOKAHEAD_S / period))
     lf, rf = feet[(subject, 'left')], feet[(subject, 'right')]
+    ff_kw = _footfall_kwargs(subject)
 
     def decide(stop, search_from):
         """Start/end of the gait for the search window [search_from, stop)."""
@@ -374,11 +400,11 @@ def find_straight_gait_window(feet, subject, i0, i1, period, manual=False,
                                       gravity_seconds)
         L, R = imu.compute_position_two_imus(lf.Wb[snip:stop], lf.Ab[snip:stop],
                                              rf.Wb[snip:stop], rf.Ab[snip:stop],
-                                             period)
+                                             period, **ff_kw)
         if force_start is not None:
             start, start_from = int(np.clip(force_start, snip, stop - 1)), 'pinned'
         else:
-            g, _ = imu.snug_start(L, R)
+            g, _ = imu.snug_start(L, R, period=period)
             start, start_from = ((snip + g, 'snug') if g is not None
                                  else (onset, 'onset'))
         end, end_foot = stop - 1, None
@@ -387,7 +413,8 @@ def find_straight_gait_window(feet, subject, i0, i1, period, manual=False,
             eL, eR = ((L, R) if ext_stop <= stop else
                       imu.compute_position_two_imus(
                           lf.Wb[snip:ext_stop], lf.Ab[snip:ext_stop],
-                          rf.Wb[snip:ext_stop], rf.Ab[snip:ext_stop], period))
+                          rf.Wb[snip:ext_stop], rf.Ab[snip:ext_stop], period,
+                          **ff_kw))
             e, end_foot = imu.snug_end(
                 eL, eR, limit=stop - 1 - snip, start=start - snip,
                 max_gap=(int(round(CHAIN_GAP_S / period))
@@ -409,7 +436,8 @@ def find_straight_gait_window(feet, subject, i0, i1, period, manual=False,
         a, b = w['snip'], w['end'] + 1
         if b < a + len(L.Vm):
             L, R = imu.compute_position_two_imus(lf.Wb[a:b], lf.Ab[a:b],
-                                                 rf.Wb[a:b], rf.Ab[a:b], period)
+                                                 rf.Wb[a:b], rf.Ab[a:b], period,
+                                                 **ff_kw)
         sides = {}
         for side, info in (('left', L), ('right', R)):
             td = imu.touchdown_map(info.stationary_periods, period)
@@ -510,7 +538,8 @@ def bout_sync_strides_steps(feet, subject, i0, i1, period,
         j0, j1 = win['snip'], win['end'] + 1
         lf, rf = feet[(subject, 'left')], feet[(subject, 'right')]
         left_info, right_info = imu.compute_position_two_imus(
-            lf.Wb[j0:j1], lf.Ab[j0:j1], rf.Wb[j0:j1], rf.Ab[j0:j1], period)
+            lf.Wb[j0:j1], lf.Ab[j0:j1], rf.Wb[j0:j1], rf.Ab[j0:j1], period,
+            **_footfall_kwargs(subject))
         t_ref = int(np.clip(win['start'] - j0, 0, j1 - j0 - 1))  # slice-relative t=0
         # 3. steps from footfalls; the gait start is handed over ('onset' =
         # no committed swing was found, i.e. no snug start exists)

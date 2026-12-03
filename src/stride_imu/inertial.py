@@ -12,6 +12,14 @@ DEFAULT_START_FOOTSPEED_HIGH = 0.9   # a "committed swing" (was 1.25 until
                                      # 2026-10-08: missed slow first/closing steps)
 DEFAULT_START_FOOTSPEED_LOW = 0.2
 
+# Two-tier initiation look-back for snug_start: after finding the first
+# >= DEFAULT_START_FOOTSPEED_HIGH swing, allow pulling back onto at most one
+# preceding opposite-foot slow step (>= DEFAULT_INIT_FOOTSPEED_HIGH) within
+# DEFAULT_INIT_MAX_GAP_S if its horizontal displacement >= DEFAULT_INIT_MIN_DISP.
+DEFAULT_INIT_FOOTSPEED_HIGH = 0.55   # m/s
+DEFAULT_INIT_MIN_DISP = 0.15         # m
+DEFAULT_INIT_MAX_GAP_S = 0.6         # s
+
 
 @dataclass
 class WalkingBout:
@@ -1136,7 +1144,11 @@ def compute_position_two_imus(leftWb: np.ndarray, leftAb: np.ndarray,
                          A_FF: Optional[float] = None,
                          FFL: Optional[np.ndarray] = None,
                          FFR: Optional[np.ndarray] = None,
-                         plot_details: bool = False) -> Tuple['FootTrajectory', 'FootTrajectory']:
+                         plot_details: bool = False,
+                         left_W_FF: Optional[float] = None,
+                         left_A_FF: Optional[float] = None,
+                         right_W_FF: Optional[float] = None,
+                         right_A_FF: Optional[float] = None) -> Tuple['FootTrajectory', 'FootTrajectory']:
     """Process two synchronized foot IMUs together.
 
     Runs compute_position() on each foot independently, then re-detects
@@ -1158,28 +1170,36 @@ def compute_position_two_imus(leftWb: np.ndarray, leftAb: np.ndarray,
     USE_KF : int, optional
         Whether to use Kalman filter (default: 1)
     W_FF : float, optional
-        Angular velocity threshold for footfall detection
+        Angular velocity threshold for footfall detection (deg/s; default 30)
     A_FF : float, optional
-        Acceleration threshold for footfall detection
+        Acceleration threshold for footfall detection (m/s^2; default 1)
     FFL : np.ndarray, optional
         Pre-computed footfall array for left foot
     FFR : np.ndarray, optional
         Pre-computed footfall array for right foot
     plot_details : bool, optional
         Whether to create debugging plots (default: False)
+    left_W_FF, left_A_FF, right_W_FF, right_A_FF : float, optional
+        Per-foot overrides for W_FF / A_FF (e.g. for a loose-mounted shoe).
+        Each defaults to the shared W_FF / A_FF when None.
 
     Returns:
     --------
     tuple
         (left_walk_info, right_walk_info) - dictionaries containing walking information
     """
+    l_w_ff = W_FF if left_W_FF is None else left_W_FF
+    l_a_ff = A_FF if left_A_FF is None else left_A_FF
+    r_w_ff = W_FF if right_W_FF is None else right_W_FF
+    r_a_ff = A_FF if right_A_FF is None else right_A_FF
+
     # Compute individual foot paths
     # Process each foot individually
     # Left foot
-    left_walk_info = compute_position(leftWb, leftAb, period, USE_KF, W_FF, A_FF, FF=FFL)
+    left_walk_info = compute_position(leftWb, leftAb, period, USE_KF, l_w_ff, l_a_ff, FF=FFL)
 
     # Right foot
-    right_walk_info = compute_position(rightWb, rightAb, period, USE_KF, W_FF, A_FF, FF=FFR)
+    right_walk_info = compute_position(rightWb, rightAb, period, USE_KF, r_w_ff, r_a_ff, FF=FFR)
 
     # Verify that both IMUs collected the same amount of information
     left_samples = len(left_walk_info.FF)
@@ -1197,10 +1217,18 @@ def compute_position_two_imus(leftWb: np.ndarray, leftAb: np.ndarray,
 
     # right_walk_info['FF'], right_walk_info['FF_walking'], right_walk_info['FF_max_speed'] = \
     #     foot_fall_opposite_velocity(left_walk_info['Vm'], right_walk_info['FF'], period)
-    left_walk_info.FF, left_walk_info.stationary_periods = foot_fall(leftWb, leftAb, period, W_FF=30, A_FF=1, T_FF=.4, MAX_T_FF=10)
+    left_walk_info.FF, left_walk_info.stationary_periods = foot_fall(
+        leftWb, leftAb, period,
+        W_FF=30 if l_w_ff is None else l_w_ff,
+        A_FF=1 if l_a_ff is None else l_a_ff,
+        T_FF=.4, MAX_T_FF=10)
     # duplicate for FF_walking
     left_walk_info.FF_walking = left_walk_info.FF.copy()
-    right_walk_info.FF, right_walk_info.stationary_periods = foot_fall(rightWb, rightAb, period, W_FF=30, A_FF=1, T_FF=.4, MAX_T_FF=10)
+    right_walk_info.FF, right_walk_info.stationary_periods = foot_fall(
+        rightWb, rightAb, period,
+        W_FF=30 if r_w_ff is None else r_w_ff,
+        A_FF=1 if r_a_ff is None else r_a_ff,
+        T_FF=.4, MAX_T_FF=10)
     # duplicate for FF_walking
     right_walk_info.FF_walking = right_walk_info.FF.copy()
 
@@ -1371,7 +1399,11 @@ def touchdown_map(stationary_periods: np.ndarray, period: Optional[float] = None
 
 def snug_start(left_info: 'FootTrajectory', right_info: 'FootTrajectory',
                high: Optional[float] = None,
-               low: Optional[float] = None) -> Tuple[Optional[int], Optional[str]]:
+               low: Optional[float] = None,
+               period: Optional[float] = None,
+               init_high: Optional[float] = None,
+               init_min_disp: Optional[float] = None,
+               init_max_gap_s: Optional[float] = None) -> Tuple[Optional[int], Optional[str]]:
     """Find the true walk-start sample to snug the first step onto.
 
     high/low default (None) to the module's DEFAULT_START_FOOTSPEED_HIGH/LOW,
@@ -1383,6 +1415,16 @@ def snug_start(left_info: 'FootTrajectory', right_info: 'FootTrajectory',
     committed swing), then walk backwards along that foot's |V| into the valley
     before the swing, stopping at the first local minimum (|V| starts rising
     again as we step further back in time) OR when |V| falls to `low`.
+
+    Two-tier initiation look-back (when `period` is provided and both feet have
+    position trajectories `P`): after finding valley `g` on `foot`, inspect the
+    opposite foot strictly before `g` for at most one sub-threshold slow
+    initiation swing (`Vm >= init_high`, default 0.55 m/s) ending within
+    `init_max_gap_s` (0.6 s) before `g` (or peaking before `g` and settling near
+    `g`). If its valley-to-valley horizontal displacement is at least
+    `init_min_disp` (0.15 m), pull the start back to that swing's takeoff
+    valley. Stationary shuffles / weight shifts fail the displacement check and
+    are ignored.
 
     Returns (sample_idx, 'left'|'right'), or (None, None) if neither foot ever
     reaches `high` (no clear swing — nothing to snug).
@@ -1399,14 +1441,63 @@ def snug_start(left_info: 'FootTrajectory', right_info: 'FootTrajectory',
         return None, None
     h, foot = first
     Vm = Vmap[foot]
-    i = h
-    while i > 0:
-        if Vm[i] <= low:            # reached the low threshold
+    g = h
+    while g > 0:
+        if Vm[g] <= low:            # reached the low threshold
             break
-        if Vm[i - 1] > Vm[i]:       # local min: going further back rises again
+        if Vm[g - 1] > Vm[g]:       # local min: going further back rises again
             break
-        i -= 1
-    return i, foot
+        g -= 1
+
+    init_high = DEFAULT_INIT_FOOTSPEED_HIGH if init_high is None else init_high
+    init_min_disp = DEFAULT_INIT_MIN_DISP if init_min_disp is None else init_min_disp
+    init_max_gap_s = DEFAULT_INIT_MAX_GAP_S if init_max_gap_s is None else init_max_gap_s
+    if (period is not None and init_high is not False and init_high > 0
+            and g > 0
+            and getattr(left_info, 'P', None) is not None
+            and getattr(right_info, 'P', None) is not None):
+        opp = 'right' if foot == 'left' else 'left'
+        opp_info = right_info if opp == 'right' else left_info
+        opp_Vm = opp_info.Vm
+        opp_P = opp_info.P
+        if len(opp_P) == len(opp_Vm) and len(opp_Vm) > 0:
+            max_gap = int(round(init_max_gap_s / period))
+            fast = opp_Vm >= init_high
+            d = np.diff(np.r_[0, fast.astype(int), 0])
+            starts = np.flatnonzero(d == 1)
+            ends = np.flatnonzero(d == -1) - 1  # inclusive end index
+            candidates = []
+            for s0, e0 in zip(starts, ends):
+                s0, e0 = int(s0), int(e0)
+                if s0 >= g:
+                    break
+                if float(np.max(opp_Vm[s0:e0 + 1])) >= high:
+                    continue
+                if e0 <= g:
+                    if g - e0 <= max_gap:
+                        candidates.append((s0, e0))
+                else:
+                    peak_idx = s0 + int(np.argmax(opp_Vm[s0:e0 + 1]))
+                    if peak_idx < g and e0 <= g + max_gap:
+                        candidates.append((s0, e0))
+            if candidates:
+                s0, e0 = candidates[-1]
+                v0 = s0
+                while v0 > 0:
+                    if opp_Vm[v0] <= low or opp_Vm[v0 - 1] > opp_Vm[v0]:
+                        break
+                    v0 -= 1
+                v1 = e0
+                n_opp = len(opp_Vm)
+                while v1 < n_opp - 1:
+                    if opp_Vm[v1] <= low or opp_Vm[v1 + 1] > opp_Vm[v1]:
+                        break
+                    v1 += 1
+                disp = float(np.linalg.norm(opp_P[v1, :2] - opp_P[v0, :2]))
+                if disp >= init_min_disp:
+                    return v0, opp
+
+    return g, foot
 
 
 def snug_end(left_info: 'FootTrajectory', right_info: 'FootTrajectory',
@@ -1707,7 +1798,7 @@ def steps_from_footfalls(left_info: 'FootTrajectory', right_info: 'FootTrajector
     # the interactive inspector when the user drags the gait-start marker.
     start_high = DEFAULT_START_FOOTSPEED_HIGH if start_high is None else start_high
     start_low = DEFAULT_START_FOOTSPEED_LOW if start_low is None else start_low
-    g, gfoot = snug_start(left_info, right_info, start_high, start_low)
+    g, gfoot = snug_start(left_info, right_info, start_high, start_low, period=period)
     if force_snap is not None:
         g = int(np.clip(force_snap, 0, len(left_info.Vm) - 1))
 
@@ -1785,3 +1876,16 @@ def steps_from_footfalls(left_info: 'FootTrajectory', right_info: 'FootTrajector
         result['length'][0] = float(fwd[lead][end0] - fwd[lead][g])
         result['width'][0] = float(initial_separation)
     return result
+
+
+def step_speed_choppiness(steps: Any) -> float:
+    """Mean consecutive absolute step-speed change over steady-state interior
+    steps (``frwd_speed[2:-1]``), or ``np.nan`` when fewer than 5 steps exist.
+
+    Accepts either a ``steps_from_footfalls()`` dict or a 1-D speed array.
+    """
+    spd = steps['frwd_speed'] if isinstance(steps, dict) else steps
+    spd = np.asarray(spd, dtype=float)
+    if spd.size < 5:
+        return float(np.nan)
+    return float(np.mean(np.abs(np.diff(spd[2:-1]))))
