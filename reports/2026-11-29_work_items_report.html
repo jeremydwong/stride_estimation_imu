@@ -1,0 +1,1391 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brock 2025 IMU Pipeline — Work Items &amp; Proposed Fixes (2026-11-29)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Source+Sans+3:ital,wght@0,400;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<style>
+:root{
+  color-scheme:light;
+  --paper:#f5f7f6;
+  --card:#ffffff;
+  --ink:#1d2726;
+  --soft:#4d5b59;
+  --rule:#d9e1df;
+  --codebg:#ebf0ee;
+  --accent:#2f7a5f;
+  --p-high:#c0433e;
+  --p-medhigh:#b86b24;
+  --p-med:#2f659c;
+  --p-lowmed:#2f7a5f;
+  --p-low:#6c7b78;
+  --chipink:#ffffff;
+  --ok-bg:#e6f4ee;
+  --ok-ink:#1c5c44;
+  --warn-bg:#fdf3e3;
+  --warn-ink:#8a4f12;
+  --err-bg:#fbeaea;
+  --err-ink:#942c28;
+  --info-bg:#eaf2fa;
+  --info-ink:#204c7a;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --paper:#131918;
+    --card:#1a2220;
+    --ink:#e4ece9;
+    --soft:#9eb0ac;
+    --rule:#2b3735;
+    --codebg:#232e2c;
+    --accent:#5fbf95;
+    --p-high:#e06c67;
+    --p-medhigh:#de964f;
+    --p-med:#649cd6;
+    --p-lowmed:#5fbf95;
+    --p-low:#879894;
+    --chipink:#0e1413;
+    --ok-bg:#19352a;
+    --ok-ink:#7fd4b0;
+    --warn-bg:#382914;
+    --warn-ink:#f0b875;
+    --err-bg:#3a1d1c;
+    --err-ink:#f29894;
+    --info-bg:#182b3e;
+    --info-ink:#8dc0f2;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --paper:#131918;
+  --card:#1a2220;
+  --ink:#e4ece9;
+  --soft:#9eb0ac;
+  --rule:#2b3735;
+  --codebg:#232e2c;
+  --accent:#5fbf95;
+  --p-high:#e06c67;
+  --p-medhigh:#de964f;
+  --p-med:#649cd6;
+  --p-lowmed:#5fbf95;
+  --p-low:#879894;
+  --chipink:#0e1413;
+  --ok-bg:#19352a;
+  --ok-ink:#7fd4b0;
+  --warn-bg:#382914;
+  --warn-ink:#f0b875;
+  --err-bg:#3a1d1c;
+  --err-ink:#f29894;
+  --info-bg:#182b3e;
+  --info-ink:#8dc0f2;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0;
+  background:var(--paper);
+  color:var(--ink);
+  font:16.5px/1.6 "Source Sans 3",system-ui,-apple-system,sans-serif;
+  padding:36px 20px 88px;
+}
+main{max-width:980px;margin:0 auto;display:grid;gap:40px}
+header{display:grid;gap:12px}
+.topbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.eyebrow{
+  font:500 .78rem "JetBrains Mono",monospace;
+  letter-spacing:.08em;
+  text-transform:uppercase;
+  color:var(--accent);
+}
+.theme-btn{
+  font:500 .78rem "JetBrains Mono",monospace;
+  background:var(--card);
+  color:var(--soft);
+  border:1px solid var(--rule);
+  border-radius:99px;
+  padding:5px 12px;
+  cursor:pointer;
+}
+.theme-btn:hover{border-color:var(--accent);color:var(--ink)}
+h1,h2,h3,h4{
+  font-family:"Barlow Semi Condensed","Arial Narrow",sans-serif;
+  line-height:1.15;
+  margin:0;
+}
+h1{font-size:2.35rem;font-weight:700;letter-spacing:.005em}
+h2{font-size:1.5rem;font-weight:600;padding-bottom:8px;border-bottom:1px solid var(--rule);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h3{font-size:1.22rem;font-weight:600}
+h4{font-size:.92rem;font-family:"JetBrains Mono",monospace;text-transform:uppercase;letter-spacing:.06em;color:var(--soft)}
+p{margin:0;max-width:78ch}
+a{color:var(--accent);text-decoration-thickness:1px;text-underline-offset:2px}
+section{display:grid;gap:16px}
+.lead{font-size:1.1rem;color:var(--ink);max-width:78ch}
+.soft{color:var(--soft)}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.86em;font-variant-numeric:tabular-nums}
+code{
+  font-family:"JetBrains Mono",ui-monospace,monospace;
+  font-size:.83em;
+  background:var(--codebg);
+  padding:1px 5px;
+  border-radius:4px;
+}
+pre{
+  margin:0;
+  background:var(--codebg);
+  border:1px solid var(--rule);
+  border-radius:6px;
+  padding:12px 14px;
+  overflow-x:auto;
+  font:400 .82rem/1.5 "JetBrains Mono",monospace;
+}
+
+/* KPI Strip */
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.kpi{
+  background:var(--card);
+  border:1px solid var(--rule);
+  border-top:3px solid var(--k,var(--accent));
+  border-radius:6px;
+  padding:14px 16px;
+  display:grid;
+  gap:2px;
+}
+.kpi .lbl{font:600 .74rem "JetBrains Mono",monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--soft)}
+.kpi .val{font-family:"Barlow Semi Condensed",sans-serif;font-size:2rem;font-weight:700;line-height:1.05}
+.kpi .sub{font-size:.88rem;color:var(--soft)}
+
+/* Callout grid */
+.highlights{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.hl{
+  background:var(--card);
+  border:1px solid var(--rule);
+  border-left:4px solid var(--accent);
+  border-radius:6px;
+  padding:14px 16px;
+  display:grid;
+  gap:6px;
+}
+.hl strong{font-family:"Barlow Semi Condensed",sans-serif;font-size:1.06rem}
+.hl p{font-size:.93rem;color:var(--soft)}
+
+/* Filter bar */
+.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.fbtn{
+  font:600 .78rem "JetBrains Mono",monospace;
+  background:var(--card);
+  color:var(--soft);
+  border:1px solid var(--rule);
+  border-radius:99px;
+  padding:5px 13px;
+  cursor:pointer;
+  transition:all .12s ease;
+}
+.fbtn:hover{border-color:var(--accent);color:var(--ink)}
+.fbtn.active{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+
+/* Badges & Chips */
+.chip{
+  display:inline-flex;
+  align-items:center;
+  font:600 .72rem "JetBrains Mono",monospace;
+  letter-spacing:.04em;
+  text-transform:uppercase;
+  padding:2px 8px;
+  border-radius:99px;
+  color:var(--chipink);
+  white-space:nowrap;
+}
+.chip.high{background:var(--p-high)}
+.chip.medhigh{background:var(--p-medhigh)}
+.chip.med{background:var(--p-med)}
+.chip.lowmed{background:var(--p-lowmed)}
+.chip.low{background:var(--p-low)}
+.tag{
+  display:inline-flex;
+  align-items:center;
+  font:500 .72rem "JetBrains Mono",monospace;
+  padding:2px 8px;
+  border-radius:99px;
+  border:1px solid var(--rule);
+  color:var(--soft);
+  white-space:nowrap;
+}
+.tag.ok{background:var(--ok-bg);color:var(--ok-ink);border-color:transparent}
+.tag.warn{background:var(--warn-bg);color:var(--warn-ink);border-color:transparent}
+.tag.err{background:var(--err-bg);color:var(--err-ink);border-color:transparent}
+.tag.info{background:var(--info-bg);color:var(--info-ink);border-color:transparent}
+
+/* Tables */
+.tbl{overflow-x:auto;border:1px solid var(--rule);border-radius:6px;background:var(--card)}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{text-align:left;padding:8px 11px;border-bottom:1px solid var(--rule);vertical-align:top}
+tr:last-child td{border-bottom:0}
+th{
+  font:600 .74rem "JetBrains Mono",monospace;
+  letter-spacing:.05em;
+  text-transform:uppercase;
+  color:var(--soft);
+  background:var(--paper);
+}
+tbody tr:hover{background:color-mix(in srgb,var(--accent) 4%,transparent)}
+.num{font-family:"JetBrains Mono",monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* Item Cards */
+.tier-group{display:grid;gap:18px}
+.item{
+  background:var(--card);
+  border:1px solid var(--rule);
+  border-left:5px solid var(--c,var(--accent));
+  border-radius:7px;
+  padding:20px 22px;
+  display:grid;
+  gap:14px;
+}
+.item[data-hidden="true"]{display:none}
+.item-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 14px}
+.item-title{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+.item-id{
+  font:700 .9rem "JetBrains Mono",monospace;
+  color:var(--c,var(--accent));
+}
+.item-meta{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.86rem;color:var(--soft)}
+.item-meta b{color:var(--ink);font-weight:600}
+.quote{
+  margin:0;
+  padding:10px 14px;
+  background:var(--paper);
+  border-left:3px solid var(--rule);
+  border-radius:0 5px 5px 0;
+  font-style:italic;
+  font-size:.95rem;
+  color:var(--soft);
+}
+.cols2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.box{display:grid;gap:8px;align-content:start}
+.box ul,.box ol{margin:0;padding-left:1.25em;display:grid;gap:5px;font-size:.94rem}
+.box p{font-size:.94rem}
+.fix-panel{
+  background:color-mix(in srgb,var(--accent) 5%,var(--paper));
+  border:1px solid var(--rule);
+  border-radius:6px;
+  padding:13px 15px;
+  display:grid;
+  gap:8px;
+}
+.fix-panel h4{color:var(--accent)}
+.fix-panel ul,.fix-panel ol{margin:0;padding-left:1.25em;display:grid;gap:5px;font-size:.94rem}
+.evidence{
+  background:var(--paper);
+  border:1px solid var(--rule);
+  border-radius:6px;
+  padding:11px 14px;
+  display:grid;
+  gap:6px;
+  font-size:.9rem;
+}
+.roadmap{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.batch{
+  background:var(--card);
+  border:1px solid var(--rule);
+  border-top:3px solid var(--b,var(--accent));
+  border-radius:6px;
+  padding:15px 17px;
+  display:grid;
+  gap:8px;
+}
+.batch ul{margin:0;padding-left:1.2em;display:grid;gap:4px;font-size:.92rem}
+footer{
+  border-top:1px solid var(--rule);
+  padding-top:16px;
+  font-size:.86rem;
+  color:var(--soft);
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:space-between;
+  gap:8px;
+}
+@media (max-width:760px){
+  .kpis{grid-template-columns:repeat(2,1fr)}
+  .highlights,.cols2,.roadmap{grid-template-columns:1fr}
+  h1{font-size:1.9rem}
+}
+@media print{
+  body{padding:0;background:#fff;color:#000}
+  .filters,.theme-btn{display:none}
+  .item{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <div class="topbar">
+    <span class="eyebrow">Brock 2025 IMU Pipeline · Work-Item Triage &amp; Fix Plan · 2026-11-29</span>
+    <button class="theme-btn" id="themeBtn" type="button">Toggle dark/light</button>
+  </div>
+  <h1>Spreadsheet Work Items: Root-Cause Analysis &amp; Proposed Fixes</h1>
+  <p class="lead">
+    All <strong>15 work items</strong> from the <code>Nov11_2026</code> sheet (<a href="https://docs.google.com/spreadsheets/d/14-AXvfGZhnPphP4bS5XE32H-ImI6txmU/edit?usp=sharing" target="_blank" rel="noopener">source spreadsheet</a>), audited directly against the current repository (<code>main @ b041365</code>, Oct 9, 2026) and verified on the real session recordings (<code>imuData_s07_s08_20260708.h5</code>, <code>s05_s06_20260703-150553.h5</code>, and <code>SubInfo2.xlsx</code>). Items are sorted strictly by priority, with concrete code fixes, empirical test results, and clarifications where behavior already exists.
+  </p>
+</header>
+
+<section>
+  <div class="kpis">
+    <div class="kpi" style="--k:var(--p-high)">
+      <span class="lbl">High / Med-High</span>
+      <span class="val">4 items</span>
+      <span class="sub">#6, #8 (High) · #9, #15 (Med-High)</span>
+    </div>
+    <div class="kpi" style="--k:var(--p-med)">
+      <span class="lbl">Medium</span>
+      <span class="val">7 items</span>
+      <span class="sub">#10, #5, #14, #12, #2, #3, #4</span>
+    </div>
+    <div class="kpi" style="--k:var(--p-lowmed)">
+      <span class="lbl">Low-Med / Low</span>
+      <span class="val">4 items</span>
+      <span class="sub">#7, #11 (Low-Med) · #1, #13 (Low)</span>
+    </div>
+    <div class="kpi" style="--k:var(--accent)">
+      <span class="lbl">Already Partial / Clarify</span>
+      <span class="val">4 of 15</span>
+      <span class="sub">#3, #4, #11, #12 have core code live</span>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>Key Empirical Discoveries from Running on the Real Data</h2>
+  <div class="highlights">
+    <div class="hl">
+      <strong>1. Loose right shoe in s05_s06 (#10 &amp; #11) — 10.8× smoother without touching ZUPT</strong>
+      <p>The choppy bouts are on <strong>Person B (<code>s06</code>, <code>right_foot_b</code>)</strong> — 23/85 bouts have choppiness &gt; 0.15 m/s (matching the sheet's N=22). Loose-shoe gyro wobble delays <code>Wm &lt; 30°/s</code> by ~0.35 s after heel strike. Snapping touchdowns via velocity (<code>Vm &lt; 0.35 m/s</code>) instead of raw gyro drops skips to <strong>0/191</strong> across <em>both</em> participants and cuts <code>T26 r1 b2</code> choppiness from <code>0.810 → 0.075 m/s</code> while improving clean shoes too.</p>
+    </div>
+    <div class="hl">
+      <strong>2. Exact bug behind early Stop presses (#5)</strong>
+      <p>On <code>s07_s08 T10 r1 b1</code>, <code>stop_after()</code> searched <code>STOP_SEARCH_S = 1.5 s</code> ahead of the +2 s window end, spotted the real stop 1.30 s later, and returned <code>stop_found=True</code> — abandoning <strong>3 full-speed steps</strong> (4.04, 3.22, 1.34 m/s) starting <code>0.01 s</code> after the cut. Forward swing chaining fixes this cleanly.</p>
+    </div>
+    <div class="hl">
+      <strong>3. Magnetometers fail indoors, but gyro relative heading works (#7)</strong>
+      <p>Tested across all 189 bouts of <code>s07_s08</code>: indoor hallway magnetic distortion produces <code>58°–83°</code> median spread even after hard-iron calibration (and flips <code>T45 r1 b2</code>). By contrast, short-window gyro heading cleanly measures a <strong>174° reversal</strong> (<code>-3.1°</code> vs <code>+170.8°</code>) between the real outbound snip (#87) and captured return snip (#88).</p>
+    </div>
+    <div class="hl">
+      <strong>4. "Algorithm magic" vs misleading plot shading (#12, #3, #4)</strong>
+      <p>On <code>s05_s06 T1 r2 b2</code>, <code>WALKBACK_CUT</code> <em>did</em> isolate the exact outbound walk (<code>4.62 m</code>), but the top overview still shades raw button presses (<code>14.65 s</code>). Similarly, start snugging already runs on <strong>189/189</strong> <code>s07_s08</code> bouts (#3), and <code>scoring.unmatch()</code> already handles discarded trials (#4) — both mainly need clearer UI/status labels.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>Priority-Sorted Master Index</h2>
+  <div class="filters" role="group" aria-label="Filter items by priority">
+    <button class="fbtn active" data-filter="all" type="button">All (15)</button>
+    <button class="fbtn" data-filter="high" type="button">High (2)</button>
+    <button class="fbtn" data-filter="medhigh" type="button">Med-High (2)</button>
+    <button class="fbtn" data-filter="med" type="button">Med (7)</button>
+    <button class="fbtn" data-filter="lowmed" type="button">Low-Med (2)</button>
+    <button class="fbtn" data-filter="low" type="button">Low (2)</button>
+  </div>
+  <div class="tbl">
+    <table>
+      <thead>
+        <tr>
+          <th>Priority</th>
+          <th>#</th>
+          <th>Summary &amp; Jump Link</th>
+          <th>Data Ref</th>
+          <th>Sheet Effort → Assessed</th>
+          <th>Status / Root Cause</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr data-tier="high">
+          <td><span class="chip high">High</span></td>
+          <td class="num">#6</td>
+          <td><a href="#item-6">Label trial SVGs with package size &amp; hand-off pose</a></td>
+          <td class="mono">general</td>
+          <td class="mono">quick → <strong>~20 min</strong></td>
+          <td><span class="tag err">Missing col</span> <code>expected_bouts()</code> drops <code>pose</code>; suptitle omits both</td>
+        </tr>
+        <tr data-tier="high">
+          <td><span class="chip high">High</span></td>
+          <td class="num">#8</td>
+          <td><a href="#item-8">Export step velocity &amp; fore-aft displacement trajectories</a></td>
+          <td class="mono">general</td>
+          <td class="mono">quick/med → <strong>~1–2 hr</strong></td>
+          <td><span class="tag info">Computed, not saved</span> <code>add_gait_timing()</code> discards per-step &amp; <code>xyz</code> arrays</td>
+        </tr>
+        <tr data-tier="medhigh">
+          <td><span class="chip medhigh">Med-High</span></td>
+          <td class="num">#9</td>
+          <td><a href="#item-9">Handle redone trials (49–53) without manual scoring 49–96</a></td>
+          <td class="mono">s11_s12 &gt;48</td>
+          <td class="mono">unsure → <strong>~2–3 hr</strong></td>
+          <td><span class="tag err">No exclusion hook</span> Monotonic NW alignment can't skip/reorder redone blocks</td>
+        </tr>
+        <tr data-tier="medhigh">
+          <td><span class="chip medhigh">Med-High</span></td>
+          <td class="num">#15</td>
+          <td><a href="#item-15">Separate bout order (1/2) from Participant ID (s07/s08) in CSV</a></td>
+          <td class="mono">general</td>
+          <td class="mono">quick/med → <strong>~45 min</strong></td>
+          <td><span class="tag warn">Partial</span> <code>bout</code> exists; <code>participant_id</code> &amp; <code>imu_person</code> missing</td>
+        </tr>
+        <tr data-tier="med">
+          <td><span class="chip med">Med</span></td>
+          <td class="num">#10</td>
+          <td><a href="#item-10">Fix loose right-shoe sensor causing choppy step speeds</a></td>
+          <td class="mono">s05_s06 (B)</td>
+          <td class="mono">unsure → <strong>~2 hr</strong></td>
+          <td><span class="tag err">Diagnosed &amp; tested</span> Gyro wobble delays stance; <code>Vm&lt;0.35</code> td fixes 0 skips</td>
+        </tr>
+        <tr data-tier="med">
+          <td><span class="chip med">Med</span></td>
+          <td class="num">#5</td>
+          <td><a href="#item-5">Auto-capture missed end steps when Stop button is pressed early</a></td>
+          <td class="mono">s07_s08 T10, T41</td>
+          <td class="mono">unsure → <strong>~1.5 hr</strong></td>
+          <td><span class="tag err">Bug found</span> <code>stop_after()</code> 1.5 s lookahead jumps over 3 active steps</td>
+        </tr>
+        <tr data-tier="med">
+          <td><span class="chip med">Med</span></td>
+          <td class="num">#14</td>
+          <td><a href="#item-14">Occasional missed first step (thresholding / early drift)</a></td>
+          <td class="mono">s05_s06 T13, T14</td>
+          <td class="mono">unsure → <strong>~2 hr</strong></td>
+          <td><span class="tag warn">Dual cause</span> Sub-0.9 m/s first swing + 2.2 s un-ZUPTed planted-foot drift</td>
+        </tr>
+        <tr data-tier="med">
+          <td><span class="chip med">Med</span></td>
+          <td class="num">#12</td>
+          <td><a href="#item-12">Overview selection looks off when trajectories look right</a></td>
+          <td class="mono">s05_s06 T1 r2</td>
+          <td class="mono">unsure → <strong>~30 min</strong></td>
+          <td><span class="tag ok">Algo worked</span> <code>WALKBACK_CUT</code> fixed bout; overview still shades raw press</td>
+        </tr>
+        <tr data-tier="med">
+          <td><span class="chip med">Med</span></td>
+          <td class="num">#2</td>
+          <td><a href="#item-2">G3 horizontal excursion: L/R feet move in opposite directions</a></td>
+          <td class="mono">s07_s08 T1 (B)</td>
+          <td class="mono">quick → <strong>~45 min</strong></td>
+          <td><span class="tag err">Plot metric flaw</span> Unsigned <code>‖P(t)-P(0)‖</code> over 166 s diverges by yaw drift</td>
+        </tr>
+        <tr data-tier="med">
+          <td><span class="chip med">Med</span></td>
+          <td class="num">#3</td>
+          <td><a href="#item-3">Standardize start snugging on every bout (not only pre-start steps)</a></td>
+          <td class="mono">s07_s08</td>
+          <td class="mono">quick/med → <strong>~20 min</strong></td>
+          <td><span class="tag ok">Already 189/189</span> Always snugs; status text only announces <code>chain_back</code></td>
+        </tr>
+        <tr data-tier="med">
+          <td><span class="chip med">Med</span></td>
+          <td class="num">#4</td>
+          <td><a href="#item-4">Standard procedure for throwing out bad trials</a></td>
+          <td class="mono">s07_s08 T2 r1 B</td>
+          <td class="mono">quick/med → <strong>~1 hr</strong></td>
+          <td><span class="tag ok">unmatch() exists</span> Keep row w/ <code>NaN</code>; add <code>exclude()</code> + <code>qc_status</code>/<code>qc_note</code></td>
+        </tr>
+        <tr data-tier="lowmed">
+          <td><span class="chip lowmed">Low-Med</span></td>
+          <td class="num">#7</td>
+          <td><a href="#item-7">Flag/prevent capturing return bout via heading data</a></td>
+          <td class="mono">s07_s08 T45 r1 b2</td>
+          <td class="mono">med/unsure → <strong>~2–3 hr</strong></td>
+          <td><span class="tag err">Mag fails; gyro works</span> Penalize <code>inferred</code> snips + gyro 180° reversal flag</td>
+        </tr>
+        <tr data-tier="lowmed">
+          <td><span class="chip lowmed">Low-Med</span></td>
+          <td class="num">#11</td>
+          <td><a href="#item-11">How strides become steps &amp; occasional choppy speeds elsewhere</a></td>
+          <td class="mono">general</td>
+          <td class="mono">quick/med → <strong>Doc + #10</strong></td>
+          <td><span class="tag info">No longer strides</span> Midpoint footfall speed; fixed by #10's <code>Vm</code> touchdown</td>
+        </tr>
+        <tr data-tier="low">
+          <td><span class="chip low">Low</span></td>
+          <td class="num">#1</td>
+          <td><a href="#item-1">Using G3 when Trial 1 is missing start/end buttons</a></td>
+          <td class="mono">s07_s08 T1 r1</td>
+          <td class="mono">unsure → <strong>~1 hr</strong></td>
+          <td><span class="tag warn">Window clipped</span> Default G3 starts at 756.5 s; T1 A-walk is 747.7–753.2 s</td>
+        </tr>
+        <tr data-tier="low">
+          <td><span class="chip low">Low</span></td>
+          <td class="num">#13</td>
+          <td><a href="#item-13">Make analyzed trial label in top SVG overview as clear as neighbors</a></td>
+          <td class="mono">general</td>
+          <td class="mono">quick → <strong>~15 min</strong></td>
+          <td><span class="tag err">Style gap</span> <code>_shade_overview_bout()</code> lacks bold text &amp; white <code>bbox</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ==================== TIER 1: HIGH ==================== -->
+<section class="tier-group" data-section-tier="high">
+  <h2><span class="chip high">Tier 1 · High Priority</span> Immediate Feature Requests (2 items)</h2>
+
+  <!-- ITEM 6 -->
+  <article class="item" id="item-6" data-tier="high" style="--c:var(--p-high)">
+    <div class="item-head">
+      <div class="item-title">
+        <span class="item-id">#6</span>
+        <h3>Label Individual Trial SVGs with Package Size &amp; Hand-Off Pose</h3>
+      </div>
+      <div>
+        <span class="chip high">High</span>
+        <span class="tag">Feature</span>
+        <span class="tag ok">Quick (~20 min)</span>
+      </div>
+    </div>
+    <div class="item-meta">
+      <span><b>Data:</b> general (<code>SubInfo2.xlsx</code>)</span>
+      <span><b>Doc notes:</b> Oct. 9, 2026</span>
+      <span><b>Files:</b> <code>src/brock_functions.py</code></span>
+    </div>
+    <blockquote class="quote">"In svg for individual trials, can we label trial with package size and hand off pose noted in the excel sheet subInfo2.xlsx."</blockquote>
+
+    <div class="cols2">
+      <div class="box">
+        <h4>What's Happening in Code</h4>
+        <ul>
+          <li><code>trialtable_from_xlsx()</code> (<code>src/brock_functions.py:767</code>) and <code>load_condition_table()</code> (<code>line 795</code>) <strong>already parse both</strong> <code>Package size</code> → <code>package</code> and <code>Hand-off pose</code> → <code>pose</code>.</li>
+          <li><strong>Gap 1:</strong> <code>expected_bouts()</code> (<code>lines 908–912</code>) copies <code>package</code> and <code>package_code</code> into the aligned bout table, <strong>but silently drops <code>pose</code></strong>.</li>
+          <li><strong>Gap 2:</strong> <code>_build_inspect_figure()</code> (<code>lines 1691–1694</code>) sets the SVG suptitle to only <code>"{session_tag} trial {trial} rep {rep}"</code> — neither <code>package</code> nor <code>pose</code> is shown. Same for G3's <code>manual_correct()</code> suptitle (<code>line 2897</code>).</li>
+        </ul>
+      </div>
+      <div class="fix-panel">
+        <h4>Proposed Fix</h4>
+        <ol>
+          <li>In <code>load_condition_table()</code>, normalize <code>df['pose'] = df['pose'].fillna('').str.strip().str.lower()</code> (matching <code>package</code>).</li>
+          <li>In <code>expected_bouts()</code>, add <code>'pose': tr['pose']</code> to every bout row so both auto and manual aligned CSVs carry it.</li>
+          <li>In <code>_build_inspect_figure()</code> and <code>manual_correct()</code>, read <code>package</code> and <code>pose</code> from <code>rows.iloc[0]</code> (using <code>.get()</code> so older cached CSVs without <code>pose</code> never error) and render:
+            <pre>s07_s08 trial 10 rep 1 — 12 m · package: large · pose: waist</pre>
+          </li>
+          <li>Add a unit test confirming <code>pose</code> survives <code>expected_bouts()</code> → <code>align_snips_to_trial_table()</code> and appears in the figure suptitle.</li>
+        </ol>
+      </div>
+    </div>
+  </article>
+
+  <!-- ITEM 8 -->
+  <article class="item" id="item-8" data-tier="high" style="--c:var(--p-high)">
+    <div class="item-head">
+      <div class="item-title">
+        <span class="item-id">#8</span>
+        <h3>Export Step Velocity &amp; Fore-Aft Displacement Trajectory Data</h3>
+      </div>
+      <div>
+        <span class="chip high">High</span>
+        <span class="tag">Feature</span>
+        <span class="tag info">Quick/Med (~1–2 hr)</span>
+      </div>
+    </div>
+    <div class="item-meta">
+      <span><b>Data:</b> general (all sessions)</span>
+      <span><b>Doc notes:</b> Oct. 22, 2026</span>
+      <span><b>Files:</b> <code>src/brock_functions.py</code>, session notebooks (E/H)</span>
+    </div>
+    <blockquote class="quote">"Can we output step velocity trajectory data (probably also fore-aft displacement trajectory data) for future use in our figures?"</blockquote>
+
+    <div class="cols2">
+      <div class="box">
+        <h4>What's Happening in Code</h4>
+        <ul>
+          <li><code>add_gait_timing()</code> (<code>src/brock_functions.py:1335–1411</code>) already runs the full <code>bout_sync_strides_steps()</code> pipeline on every matched bout.</li>
+          <li>That result dict <code>r</code> <strong>already holds all requested trajectories</strong>:
+            <ul>
+              <li>Per-step arrays in <code>r['steps']</code>: <code>leading_foot</code>, <code>start_idx</code>, <code>end_idx</code>, <code>time</code>, <code>frwd_speed</code> (true midpoint step speed), <code>length</code>, <code>width</code>.</li>
+              <li>Continuous 128 Hz trajectories: <code>r['t']</code> (time relative to snug gait start <code>t=0</code>), <code>r['steps']['left_xyz']</code> / <code>right_xyz</code> (<code>[lateral, forward, elevation]</code>), and <code>r['sides'][side]['Vm']</code>.</li>
+            </ul>
+          </li>
+          <li>Currently, <code>add_gait_timing()</code> extracts only 8 scalar summary columns per bout and discards the step and continuous trajectory arrays.</li>
+        </ul>
+      </div>
+      <div class="fix-panel">
+        <h4>Proposed Fix</h4>
+        <ol>
+          <li>Add <code>export_step_and_trajectory_tables(feet, aligned, out_dir, session_tag, ...)</code> in <code>src/brock_functions.py</code>, called in notebook Section E (auto) and Section H (post-manual corrections, so exported trajectories always reflect manual fixes!).</li>
+          <li>Write <strong>two tidy, figure-ready files</strong> into <code>cached data/</code> (carrying condition &amp; participant IDs from #6 and #15):
+            <ul>
+              <li><strong><code>brock_&lt;tag&gt;_steps.csv</code></strong> (long format, ~2,000 rows/session, ~250 KB): one row per step plus a <code>step_num = 0</code> zero-anchor row (<code>t=0, speed=0, disp=0</code>) matching the SVG purple step-speed curve.</li>
+              <li><strong><code>brock_&lt;tag&gt;_trajectories.csv.gz</code></strong> (or <code>.parquet</code>, ~170k rows/session clipped to <code>t &gt;= 0</code>, ~3 MB): continuous 128 Hz fore-aft displacement &amp; foot speed for left, right, and midpoint.</li>
+            </ul>
+          </li>
+          <li>Compute fore-aft displacement cleanly using the same per-foot start-to-farthest-footfall rotation as <code>draw_overhead()</code> (re-origined to <code>0 m</code> at snug gait start <code>t=0</code>), so exported displacement matches <code>walked_m</code> and the SVGs identically.</li>
+        </ol>
+      </div>
+    </div>
+
+    <div class="tbl">
+      <table>
+        <thead>
+          <tr><th>Output File</th><th>Granularity</th><th>Proposed Columns</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="mono">brock_&lt;tag&gt;_steps.csv</td>
+            <td>1 row / step (+ step 0 anchor)</td>
+            <td class="mono">session, trial, rep, bout, participant_id, imu_person, distance_m, package, pose, qc_status, manual, step_num, leading_foot, t_start_s, t_end_s, step_time_s, step_speed_mps, step_length_m, step_width_m, mid_fwd_m, pct_time, pct_dist</td>
+          </tr>
+          <tr>
+            <td class="mono">brock_&lt;tag&gt;_trajectories.parquet<br><span class="soft">(or .csv.gz)</span></td>
+            <td>1 row / sample (128 Hz, <code>t &ge; 0</code>)</td>
+            <td class="mono">session, trial, rep, bout, participant_id, imu_person, distance_m, package, pose, t_s, left_fwd_m, right_fwd_m, mid_fwd_m, left_lat_m, right_lat_m, left_speed_mps, right_speed_mps, mid_speed_mps</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </article>
+</section>
+
+<!-- ==================== TIER 2: MED-HIGH ==================== -->
+<section class="tier-group" data-section-tier="medhigh">
+  <h2><span class="chip medhigh">Tier 2 · Med-High Priority</span> Session-Blocking &amp; Schema Standardization (2 items)</h2>
+
+  <!-- ITEM 9 -->
+  <article class="item" id="item-9" data-tier="medhigh" style="--c:var(--p-medhigh)">
+    <div class="item-head">
+      <div class="item-title">
+        <span class="item-id">#9</span>
+        <h3>Handle Redone Trials (49–53) Without Manual Rescoring of Trials 49–96</h3>
+      </div>
+      <div>
+        <span class="chip medhigh">Med-High</span>
+        <span class="tag">Feature / Clarification</span>
+        <span class="tag warn">Med (~2–3 hr)</span>
+      </div>
+    </div>
+    <div class="item-meta">
+      <span><b>Data:</b> <code>s11_s12</code>, Trials &gt;48 (note: file not yet in local Dropbox)</span>
+      <span><b>Doc notes:</b> Oct. 22, 2026</span>
+      <span><b>Files:</b> <code>src/brock_functions.py</code> (lines 642–991, 1195–1259)</span>
+    </div>
+    <blockquote class="quote">"In this session, trials 49-53 had to be redone due to experimenter error. So the algorithm is confused trying to detect correct walking bouts. What is the best way to deal with this without manual fixed to trials 49-96?"</blockquote>
+
+    <div class="cols2">
+      <div class="box">
+        <h4>Why Alignment Breaks on Redone Blocks</h4>
+        <ul>
+          <li>In <code>SubInfo2.xlsx</code>, Trials <strong>49–53</strong> correspond to <strong>Rep 2, Trials 1–5</strong> (10 expected bouts right at the start of Rep 2).</li>
+          <li><code>align_snips_to_expected()</code> (<code>src/brock_functions.py:916–990</code>) runs strictly <strong>monotonic</strong> Needleman-Wunsch matching snips against a fixed 192-bout expected sequence, with no mechanism to exclude an aborted block or reorder redone trials.</li>
+          <li><strong>Case A (Immediate redo):</strong> The aborted 49–53 snips have nearly the same distances as the good redo 49–53 snips. NW either latches onto the <em>aborted</em> first 10 snips and throws the good ones into <code>extra</code>, or interleaves them and shifts Rep 2 out of sync.</li>
+          <li><strong>Case B (End-of-session redo):</strong> If 49–53 were skipped/botched and re-run <em>after</em> Trial 96, monotonic NW physically cannot map snips at the end of the file back to rows 96–105 — causing cascading misalignment across Trials 49–96.</li>
+        </ul>
+      </div>
+      <div class="fix-panel">
+        <h4>Proposed Fix (3 Config-Driven Levers — Zero Manual Scoring of 49–96)</h4>
+        <ol>
+          <li><strong>Exclude bad time windows before alignment (handles Case A in 1 line):</strong> Add <code>exclude_windows=[(t_start_s, t_end_s), ...]</code> to <code>automatically_score_movements_from_events()</code> (exposed as <code>EXCLUDE_TIME_WINDOWS = []</code> in the notebook config). Dropping the aborted first attempt of Trials 49–53 removes those ~10 snips cleanly so NW immediately locks onto the good 49–96!</li>
+          <li><strong>Custom expected-sequence schedule (handles Case B — end-of-session redos):</strong> Add <code>redo_at_end=[(rep, trial), ...]</code> (or a general <code>trial_order</code> override) to <code>expected_bouts()</code>. For <code>s11_s12</code>, passing <code>redo_at_end=[(2,1),(2,2),(2,3),(2,4),(2,5)]</code> moves those 5 trials to the end of the expected sequence for NW alignment, then sorts the resulting <code>aligned</code> table back to canonical <code>(rep, trial, bout)</code> order!</li>
+          <li><strong>Anchor-partitioned alignment (safety net for any mid-session disruption):</strong> Add optional <code>anchors=[(snip_idx, trial, rep, bout), ...]</code> to <code>align_snips_to_trial_table()</code> that splits NW at known landmarks (e.g., pinning Rep 2 Trial 1 to its true snip index from the omnibus plot). An error before an anchor can never cascade past it.</li>
+        </ol>
+      </div>
+    </div>
+  </article>
+
+  <!-- ITEM 15 -->
+  <article class="item" id="item-15" data-tier="medhigh" style="--c:var(--p-medhigh)">
+    <div class="item-head">
+      <div class="item-title">
+        <span class="item-id">#15</span>
+        <h3>Explicitly Separate Walk Order (Bout 1 vs 2) from Participant ID (s07/s08) in CSV</h3>
+      </div>
+      <div>
+        <span class="chip medhigh">Med-High</span>
+        <span class="tag">Feature / Clarification</span>
+        <span class="tag ok">Quick (~45 min)</span>
+      </div>
+    </div>
+    <div class="item-meta">
+      <span><b>Data:</b> general (<code>SubInfo2.xlsx</code> Row 2)</span>
+      <span><b>Doc notes:</b> Nov. 17, 2026</span>
+      <span><b>Files:</b> <code>src/brock_functions.py</code>, session notebooks</span>
+    </div>
+    <blockquote class="quote">"Trying to keep clear two variables: (1) chronological bout 1 vs bout 2 (I think the code already codes this explcitly? But also (2) person A and B (IMUs are labeld A and B directly) Person A and B is also defined in the subData2.xlsx linking to participant number, which is maybe what we should standardize on instead of A and B. BAsically, we want to analyze two separate variables: individual participants, and the order of who walked first. So maybe outputting both of these in the CSV would be helpful"</blockquote>
+
+    <div class="cols2">
+      <div class="box">
+        <h4>Verified Current Behavior &amp; SubInfo2.xlsx Layout</h4>
+        <ul>
+          <li><strong>(1) Chronological order:</strong> <strong>Yes</strong> — <code>bout</code> (<code>1</code> or <code>2</code>) in <code>expected_bouts()</code> (<code>line 908</code>) is already explicitly coded as chronological walk order within each <code>(trial, rep)</code> (1 = walked first, 2 = walked second).</li>
+          <li><strong>(2) Person / Participant ID:</strong> Currently overloaded inside <code>walker</code> (e.g. <code>'right_foot_a'</code>, <code>'manual_b'</code>, or <code>NaN</code> on missed bouts!). That forces downstream analysis to string-parse the last letter, doesn't resolve study-wide participant IDs (<code>s01..s12</code>), and leaves missed rows blank.</li>
+          <li><strong>Verified in <code>SubInfo2.xlsx</code>:</strong> Row 2 of every session sheet already maps Column C → Person A and Column D → Person B (<code>s01A/s02B</code>, <code>s03/s04</code>, <code>s05/s06</code>, <code>s07/s08</code>, <code>s09/s10</code>).</li>
+        </ul>
+      </div>
+      <div class="fix-panel">
+        <h4>Proposed Fix</h4>
+        <ol>
+          <li>Add <code>subject_ids_from_xlsx(xlsx_path, sheet_name)</code> reading Row 2 (<code>Subject ID</code>), stripping any trailing <code>A</code>/<code>B</code> (e.g. <code>s01A → s01</code>), returning <code>{'a': 's07', 'b': 's08'}</code>. Expose <code>SUBJECT_IDS</code> in the notebook config so any accidental sensor swap can be overridden in one dict.</li>
+          <li>In <code>assign_walkers_by_protocol()</code> (<code>line 1261</code>), populate <strong>four clean columns on every row</strong> (including missed bouts, since protocol order is known!):
+            <ul>
+              <li><code>session</code> (e.g. <code>'s07_s08'</code>) — enables safe concatenation of all sessions into one master CSV.</li>
+              <li><code>bout</code> (int <code>1</code> or <code>2</code>) — chronological walk order within <code>(trial, rep)</code> (optionally document clearly as <code>walk_order</code> in README).</li>
+              <li><code>imu_person</code> (<code>'A'</code> or <code>'B'</code>) — hardware IMU set worn (<code>*_a</code> vs <code>*_b</code>).</li>
+              <li><code>participant_id</code> (e.g. <code>'s07'</code>, <code>'s08'</code>) — canonical study-wide subject ID for mixed-effects models.</li>
+            </ul>
+          </li>
+          <li>Keep existing <code>walker</code> column unchanged for backward compatibility with all plotting/editor code, and also show <code>s07 (A)</code> / <code>s08 (B)</code> in SVG bout titles.</li>
+        </ol>
+      </div>
+    </div>
+  </article>
+</section>
+
+<!-- ==================== TIER 3: MEDIUM ==================== -->
+<section class="tier-group" data-section-tier="med">
+  <h2><span class="chip med">Tier 3 · Medium Priority</span> Algorithm Bugs, Signal Quality &amp; QC Fixes (7 items)</h2>
+
+  <!-- ITEM 10 -->
+  <article class="item" id="item-10" data-tier="med" style="--c:var(--p-med)">
+    <div class="item-head">
+      <div class="item-title">
+        <span class="item-id">#10</span>
+        <h3>Loose Right-Shoe Sensor Causing Delayed Touchdowns &amp; Choppy Step Speeds</h3>
+      </div>
+      <div>
+        <span class="chip med">Med</span>
+        <span class="tag">Clarification / Fix</span>
+        <span class="tag ok">Tested &amp; Ready (~2 hr)</span>
+      </div>
+    </div>
+    <div class="item-meta">
+      <span><b>Data:</b> <code>s05_s06</code> (diagnosed on <code>right_foot_b</code> = Person B / <code>s06</code>)</span>
+      <span><b>Doc notes:</b> Oct. 22, 2026</span>
+      <span><b>Files:</b> <code>src/stride_imu/inertial.py</code> (lines 339, 1200, 1682)</span>
+    </div>
+    <blockquote class="quote">"We talked about this recently. We believe person 1 has lose sensor on right show, results in long step time on one side and ultimately a choppy step speed trajectory. We talked about maybe addressing with thresholds?" — Data ref: s05_s06, person 1 in general (N=22 trials), ex. T19 b1 r1, T19 b2 r2, T26 b1 r1, T26 b2 r2</blockquote>
+
+    <div class="evidence">
+      <strong>Important Empirical Diagnosis on <code>s05_s06_20260703-150553.h5</code>:</strong>
+      <p><strong>1. Which participant has the loose shoe:</strong> Running all 191 bouts of <code>s05_s06</code> shows <strong>Person A (<code>s05</code>, who walks <code>r1 b1</code> and <code>r2 b2</code>) is completely clean</strong> on Trials 19 &amp; 26 (<code>0 skips</code>, choppiness <code>0.047–0.051 m/s</code>). The loose right sensor is actually <strong>Person B (<code>s06</code>, <code>right_foot_b</code>, who walks <code>r1 b2</code> and <code>r2 b1</code>)</strong> — where exactly <strong>23/85 bouts</strong> have choppiness &gt; 0.15 m/s (matching the spreadsheet's "N=22 trials"; likely mixed up due to the bout-vs-person labeling issue in <a href="#item-15">#15</a>).</p>
+      <p><strong>2. Exact signal mechanism (e.g. <code>T26 r1 b2</code>):</strong> On <code>right_foot_b</code>, accelerometer stillness is normal (<code>|A−g| &lt; 1 m/s²</code> on <code>42.2%</code> of samples vs left <code>44.2%</code>), <strong>but gyro stillness <code>Wm &lt; 30°/s</code> is nearly halved (<code>15.6%</code> vs <code>27.4%</code>), collapsing median stance-plateau length from <code>0.184 s</code> to <code>0.043 s</code></strong>. The loose sensor keeps wobbling &gt; 30°/s for ~0.35 s after heel strike, delaying <code>touchdown_map()</code> on every right contact. Step times alternate wildly (<code>0.95, 0.16, 0.88, 0.18, 0.84, 0.13 s</code>) and step speeds sawtooth (<code>1.74, 0.79, 1.89, 0.87, 1.91, 0.55 m/s</code>; chop = <code>0.810 m/s</code>) because the left foot has already begun its next swing during the delayed right contact.</p>
+    </div>
+
+    <div class="tbl">
+      <table>
+        <thead>
+          <tr>
+            <th>Candidate Fix (Tested on All 191 <code>s05_s06</code> Bouts)</th>
+            <th>T26 r1 b2 (B)<br>R−L / chop</th>
+            <th>T19 r1 b2 (B)<br>skips / chop</th>
+            <th>All Person B (n=96)<br>skips / chop&gt;0.15</th>
+            <th>All Person A (n=95, clean)<br>skips / chop&gt;0.15</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Current default</strong> (<code>W&lt;30, A&lt;1.0</code>, gyro td)</td>
+            <td class="num">+0.547 s / 0.810</td>
+            <td class="num">1 / 0.224</td>
+            <td class="num">4 / <strong>23/85</strong></td>
+            <td class="num">1 / 7/94</td>
+          </tr>
+          <tr>
+            <td>Global wider threshold (<code>W&lt;60, A&lt;2.0</code>)</td>
+            <td class="num">+0.000 s / 0.070</td>
+            <td class="num">0 / 0.057</td>
+            <td class="num">3 / <strong>2/84</strong></td>
+            <td class="num"><span style="color:var(--p-high)">3 (worse)</span> / 7/91</td>
+          </tr>
+          <tr>
+            <td><strong>Recommended global:</strong> default ZUPT + <strong><code>Vm &lt; 0.35 m/s</code> td</strong></td>
+            <td class="num"><strong>0.000 s / 0.075</strong></td>
+            <td class="num"><strong>0 / 0.050</strong></td>
+            <td class="num"><strong>0</strong> / 7/86</td>
+            <td class="num"><strong>0 (better!)</strong> / <strong>5/94</strong></td>
+          </tr>
+          <tr>
+            <td>Per-sensor override (<code>right_foot_b</code>: <code>W&lt;60, A&lt;2.0</code>) + <code>Vm</code> td</td>
+            <td class="num"><strong>0.000 s / 0.078</strong></td>
+            <td class="num"><strong>0 / 0.057</strong></td>
+            <td class="num">1 / <strong>2–6/84</strong></td>
+            <td class="num"><strong>0</strong> / <strong>5/94</strong></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="fix-panel">
+      <h4>Proposed Fix (Two-Layer Solution)</h4>
+      <ol>
+        <li><strong>Global fix — Decouple touchdown timing from gyro wobble (in <code>steps_from_footfalls</code>, <code>inertial.py:1682</code>):</strong> Keep strict <code>W_FF=30°/s, A_FF=1.0 m/s²</code> inside <code>compute_position()</code> so ZUPT and Kalman tilt accuracy remain untouched, <em>but</em> snap each detected footfall's touchdown instant to the start of its <strong>velocity-quiet plateau (<code>Vm &lt; 0.35 m/s</code>)</strong> instead of raw gyro <code>stationary_periods</code>. This cuts skips to <strong>0/191</strong>, slashes <code>T26 r1 b2</code> choppiness <strong>10.8×</strong>, and <em>improves</em> clean shoes too (also addressing <a href="#item-11">#11</a>).</li>
+        <li><strong>Opt-in per-foot threshold override (for severe loose sensors):</strong> Notice raising <code>W_FF=60</code> globally slightly hurts clean Person A (skips <code>1 → 3</code>), so do <strong>not</strong> change the global ZUPT default. Instead, expose an optional per-sensor dict in <code>compute_position_two_imus()</code> / notebook config (e.g. <code>FOOTFALL_OVERRIDES = {'right_foot_b': {'W_FF': 60, 'A_FF': 2.0}}</code>) for known loose-mount sessions like <code>s05_s06</code>, eliminating the remaining ~5 ZUPT-level misses.</li>
+      </ol>
+    </div>
+  </article>
+
+  <!-- ITEM 5 -->
+  <article class="item" id="item-5" data-tier="med" style="--c:var(--p-med)">
+    <div class="item-head">
+      <div class="item-title">
+        <span class="item-id">#5</span>
+        <h3>Auto-Capture Extra Steps at End When Stop Button Is Pressed Early</h3>
+      </div>
+      <div>
+        <span class="chip med">Med (edge case)</span>
+        <span class="tag">Automation improvement</span>
+        <span class="tag err">Bug found (~1.5 hr)</span>
+      </div>
+    </div>
+    <div class="item-meta">
+      <span><b>Data:</b> <code>s07_s08</code> T10 r1 b1, T41 r1 b1 (also checked T41 r2 b1 &amp; all 189 bouts)</span>
+      <span><b>Doc notes:</b> Oct. 9, 2026</span>
+      <span><b>Files:</b> <code>src/brock_functions.py</code> (<code>stop_after</code> L258, <code>find_straight_gait_window</code> L440)</span>
+    </div>
+    <blockquote class="quote">"stop button early, algorithm fails to find extra few steps at end. Can manual fix, but can automation address this?"</blockquote>
+
+    <div class="cols2">
+      <div class="box">
+        <h4>Exact Bug Diagnosed on <code>s07_s08 T10 r1 b1</code></h4>
+        <ul>
+          <li>On <code>T10 r1 b1</code> (<code>target 12 m</code>, <code>right_foot_a</code>), Stop was pressed <strong>3.18 s early</strong> at <code>1520.69 s</code> while the real stop was at <code>1523.87 s</code>.</li>
+          <li>The extension loop ran <code>+0 s</code>, <code>+1 s</code>, <code>+2 s</code> (<code>stop = 1522.69 s → gait end = 1522.57 s</code>).</li>
+          <li><strong>The bug:</strong> <code>stop_after(end=1522.57 s)</code> checks for <em>any</em> 0.25 s still run starting within <code>STOP_SEARCH_S = 1.5 s</code> (<code>1522.57–1524.07 s</code>). Because <code>1523.87 s</code> is <code>1.30 s</code> away (&lt; 1.5 s), it returned <strong><code>stop_found = True</code></strong> and stopped extending — <strong>abandoning 3 full-speed steps</strong> sitting in between: <code>[1522.58–1523.03]</code> (4.04 m/s, <strong>0.01 s gap!</strong>), <code>[1523.09–1523.43]</code> (3.22 m/s), and <code>[1523.68–1523.80]</code> (1.34 m/s)!</li>
+          <li><strong>Note on T41:</strong> On current <code>main</code> (with the Oct 8 <code>0.9 m/s</code> threshold), both <code>T41 r1 b1</code> (<code>6.89 m</code>, 1.26 s pause right at Stop) and <code>T41 r2 b1</code> (<code>7.23 m</code>, 0.38 s pause right at Stop) now finish cleanly; the Oct 9 note likely came from pre-Oct-8 <code>1.25 m/s</code> figures. Other early-stop bouts (<code>T3 r1 b2</code>, <code>T17 r2 b1</code>, <code>T44 r2 b1</code>) still show <code>next_swing_gap = 0.20–0.33 s</code> after gait end.</li>
+        </ul>
+      </div>
+      <div class="fix-panel">
+        <h4>Proposed Fix ("Chain-Forward End" — Mirror of Fix B)</h4>
+        <ol>
+          <li><strong>Fix <code>stop_after()</code> (<code>line 258</code>):</strong> A still period only counts as the stop for <code>end_abs</code> if it starts within <code>0.5 s</code> of <code>end_abs</code> <em>or</em> there is <strong>no committed swing (<code>|V| &ge; 0.9 m/s</code>)</strong> between <code>end_abs</code> and the start of that still run.</li>
+          <li><strong>Add forward swing chaining in <code>find_straight_gait_window()</code>:</strong> Just as Fix B chains backward across swings separated by <code>&le; CHAIN_GAP_S (0.6 s)</code>, if an automatic bout has a committed swing starting within <code>0.6 s</code> after <code>end_abs</code>, keep extending (up to <code>STOP_EXTEND_MAX_S = 4.0 s</code>, bumped from <code>3.0 s</code> since <code>T10 r1 b1</code> needs <code>+3.2 s</code>).</li>
+          <li><strong>Safety guard:</strong> Keep Fix A (<code>WALKBACK_CUT</code>) inside the extension loop so forward chaining automatically stops at any turn/reversal and never runs into the return walk. Verify via <code>scripts/ab_review.py</code> against Hallee's 72 clean bouts.</li>
+        </ol>
+      </div>
+    </div>
+  </article>
+
+  <!-- ITEM 14 -->
+  <article class="item" id="item-14" data-tier="med" style="--c:var(--p-med)">
+    <div class="item-head">
+      <div class="item-title">
+        <span class="item-id">#14</span>
+        <h3>Occasional Missed First Step (Thresholding vs Early-Trial Drift)</h3>
+      </div>
+      <div>
+        <span class="chip med">Med</span>
+        <span class="tag">Clarification / Fix</span>
+        <span class="tag warn">Med (~2 hr)</span>
+      </div>
+    </div>
+    <div class="item-meta">
+      <span><b>Data:</b> <code>s05_s06</code> T13 r2 b2 &amp; T14 r2 b2 (<code>left_foot_a</code>)</span>
+      <span><b>Doc notes:</b> Nov. 3, 2026</span>
+      <span><b>Files:</b> <code>src/stride_imu/inertial.py</code> (<code>snug_start</code> L1372), <code>src/brock_functions.py</code> (<code>chain_back_start</code> L183)</span>
+    </div>
+    <blockquote class="quote">"step identification misses on the first step on occasion. Thresholding? Early trial drift?"</blockquote>
+
+    <div class="cols2">
+      <div class="box">
+        <h4>Diagnostic Findings on <code>s05_s06 T13 r2 b2</code> &amp; <code>T14 r2 b2</code></h4>
+        <ul>
+          <li><strong>Both causes contribute!</strong></li>
+          <li><strong>1. Sub-threshold slow initiation swings (&lt; 0.90 m/s):</strong> On <code>T13 r2 b2</code> (<code>2.5 m</code>, walked <code>2.02 m</code>), right foot has a <code>0.75 m/s</code> peak at <code>t = -0.04 s</code> (below <code>DEFAULT_START_FOOTSPEED_HIGH = 0.90 m/s</code>), plus pre-press stepping at <code>-1.56 s</code> (L, 1.22 m/s) and <code>-0.90 s</code> (R, 0.55 m/s — breaks the Fix B chain because 0.55 &lt; 0.90). On <code>T14 r2 b2</code> (<code>5.0 m</code>, walked <code>5.12 m</code>), right foot has a <code>0.90 m/s</code> peak at <code>-1.28 s</code> just outside the <code>-1.0 s</code> <code>gravity_seconds</code> floor.</li>
+          <li><strong>2. Early-trial un-ZUPTed drift on the planted foot:</strong> On <code>T13 r2 b2</code>, right foot goes <strong>2.24 s without a ZUPT footfall</strong> (<code>-0.96 s → +1.28 s</code>), causing step 1–2 lengths to skew (<code>0.41 m, 0.05 m, 1.26 m, -0.10 m</code>) and step speeds to invert (<code>0.89 → 0.64 m/s</code>).</li>
+        </ul>
+      </div>
+      <div class="fix-panel">
+        <h4>Proposed Fix</h4>
+        <ol>
+          <li><strong>Two-tier initiation look-back (keeps 0.90 m/s false-positive protection):</strong> Do <em>not</em> lower the global threshold below <code>0.90 m/s</code> (that pulls in pre-walk box handling). Instead, once <code>snug_start()</code> finds the first <code>&ge; 0.90 m/s</code> swing, check for <strong>at most one</strong> contiguous <em>opposite-foot</em> swing peaking in <code>[0.55, 0.90) m/s</code> ending within <code>0.6 s</code> of <code>g</code> whose horizontal displacement is <code>&ge; 0.15 m</code> in the forward walk direction; if present, pull <code>g</code> back to its valley.</li>
+          <li><strong>Reduce early-trial drift at gait initiation:</strong> Pair with <a href="#item-10">#10</a>'s velocity touchdown snapping, and verify that the planted foot has a stance ZUPT pin close to <code>g</code> (e.g. if the standing foot is stationary at <code>g</code> and its last footfall was <code>&gt; 0.5 s</code> earlier, inject an explicit ZUPT pin at <code>g</code> before computing positions).</li>
+        </ol>
+      </div>
+    </div>
+  </article>
+
+  <!-- ITEM 12 -->
+  <article class="item" id="item-12" data-tier="med" style="--c:var(--p-med)">
+    <div class="item-head">
+      <div class="item-title">
+        <span class="item-id">#12</span>
+        <h3>Top Overview Shades Raw Button Press Instead of Post-Algorithm Gait Window</h3>
+      </div>
+      <div>
+        <span class="chip med">Med</span>
+        <span class="tag">Clarification / Fix / Feature</span>
+        <span class="tag ok">Quick (~30 min)</span>
+      </div>
+    </div>
+    <div class="item-meta">
+      <span><b>Data:</b> <code>s05_s06</code> Trial 1, rep 2 (bout 2, <code>right_foot_a</code>)</span>
+      <span><b>Doc notes:</b> Nov. 3, 2026</span>
+      <span><b>Files:</b> <code>src/brock_functions.py</code> (<code>_build_inspect_figure</code> L1685, <code>_shade_overview_bout</code> L1977)</span>
+    </div>
+    <blockquote class="quote">"Bout selection looks off, but data trajectories look reasonable? Maybe some algorithm magic but how do we know the correct bout was selcted? Maybe we can update the selction after the algorithms do their magic"</blockquote>
+
+    <div class="cols2">
+      <div class="box">
+        <h4>Exact Diagnosis on <code>s05_s06 T1 r2 b2</code></h4>
+        <ul>
+          <li><strong>Yes — "algorithm magic" (Fix A <code>WALKBACK_CUT</code>) saved the bout!</strong></li>
+          <li>On <code>T1 r2 b2</code> (target <code>5.0 m</code>), Stop was pressed <strong>10 s late</strong>, so the raw button-press window <code>[5612.30, 5626.95] s</code> (14.65 s) swallowed <em>both</em> Person A's outbound walk (<code>5612.55–5616.85 s</code>, 4.98 m) and return walk (<code>5619.73–5626.12 s</code>, 5.06 m).</li>
+          <li><code>find_straight_gait_window()</code> detected the walk-back, cut it at the turn, and analyzed <strong>only <code>[5612.46, 5616.89] s</code></strong> (<code>8 steps</code>, <code>walked = 4.62 m</code>) — which is why the lower trajectories look clean!</li>
+          <li><strong>Why the top overview looked wrong:</strong> Line 1685 calls <code>_shade_overview_bout(ov_ax, row, row['start_s'], row['stop_s'])</code> — shading the <strong>raw 14.65 s button press</strong> rather than <code>res['t0_abs']*period</code> to <code>res['end_abs']*period</code>!</li>
+        </ul>
+      </div>
+      <div class="fix-panel">
+        <h4>Proposed Fix</h4>
+        <ol>
+          <li>In <code>_build_inspect_figure()</code> (<code>L1685</code>) and <code>_DraggableTrial._shade_overview()</code> (<code>L2159</code>), pass <code>res</code> to <code>_shade_overview_bout()</code> and shade the <strong>actual analyzed gait window <code>[gait_start_s, gait_end_s]</code></strong> as the primary colored band.</li>
+          <li>When the raw button-press window <code>[start_s, stop_s]</code> differs from the analyzed gait by <code>&gt; 0.5 s</code> (due to <code>walkback_cut</code>, <code>chain_back_s</code>, <code>end_extended_s</code>, or snugging), draw the raw press span as a light dashed bracket underneath (or faint hatch) so the viewer sees <em>both</em> where the button was pressed and the exact clean walk the algorithm actually used.</li>
+          <li>Also update <code>_neighbor_bouts()</code> to prefer <code>gait_start_s / gait_end_s</code> when available so neighboring-trial bands match analyzed walks too.</li>
+        </ol>
+      </div>
+    </div>
+  </article>
+
+  <!-- ITEM 2 -->
+  <article class="item" id="item-2" data-tier="med" style="--c:var(--p-med)">
+    <div class="item-head">
+      <div class="item-title">
+        <span class="item-id">#2</span>
+        <h3>G3 Horizontal Excursion Plot: L/R Feet Moving in Opposite Directions</h3>
+      </div>
+      <div>
+        <span class="chip med">Med</span>
+        <span class="tag">Clarification / Fix</span>
+        <span class="tag ok">Quick (~45 min)</span>
+      </div>
+    </div>
+    <div class="item-meta">
+      <span><b>Data:</b> <code>s07_s08</code> Trial 1, orange person (Person B)</span>
+      <span><b>Doc notes:</b> Oct. 9, 2026</span>
+      <span><b>Files:</b> <code>src/brock_functions.py</code> (<code>_RescoreFigure.set_window</code> L2644)</span>
+    </div>
+    <blockquote class="quote">"Horizontal excursion plot: left/right feet moving in opposite directions. How is positive defined?"</blockquote>
+
+    <div class="cols2">
+      <div class="box">
+        <h4>Exact Explanation (Verified on <code>s07_s08 T1 r1</code>)</h4>
+        <ul>
+          <li><strong>How "positive" is defined:</strong> There is <strong>no signed direction</strong>. Line 2645 plots <code>np.linalg.norm(traj.P[:, :2] - traj.P[0, :2], axis=1)</code> — unsigned 2D Euclidean distance from each foot's position at the <strong>left edge of the G3 window</strong> (<code>lo_s</code>). "Up" only means moving farther from <code>P(lo_s)</code>; "down" means moving closer to <code>P(lo_s)</code>.</li>
+          <li><strong>Why L and R move in opposite directions on <code>s07_s08 T1 r1</code>:</strong> G3 opens a <strong>166-second window</strong> (<code>756.5–923.0 s</code>). Over 155 s of turns and walks, each foot is mechanized independently with no yaw anchor, so independent yaw drift puts <code>left_foot_b</code> and <code>right_foot_b</code> on opposite sides of their <code>t=756.5 s</code> origins (<code>L=3.66 m</code>, <code>R=8.64 m</code> at <code>906.5 s</code>). During the exact same 12 m walk at <code>911–921 s</code>, <code>left_foot_b</code> walks <em>away</em> from its origin (<code>3.66 → 6.92 m</code>, <strong>+3.26 m up</strong>) while <code>right_foot_b</code> walks <em>toward</em> its origin (<code>8.64 → 3.43 m</code>, <strong>−5.21 m down</strong>)!</li>
+          <li>This also breaks comparison against the dashed <code>target X m</code> line (on <code>T1 r2</code>, both feet already sit at ~11 m before the 5 m walk starts!).</li>
+        </ul>
+      </div>
+      <div class="fix-panel">
+        <h4>Proposed Fix</h4>
+        <ol>
+          <li>Replace <code>‖P(t) − P(0)‖</code> in <code>_RescoreFigure.set_window()</code> (<code>line 2644</code>) with <strong>per-walk resetting excursion</strong>: detect sustained both-feet-still rest intervals for each person (<code>|gyro| &lt; 0.35 rad/s</code> for <code>&ge; 0.75 s</code>, same rule as <code>infer_stop_from_quiet</code>), and reset each foot's reference point <code>P_ref = P[t]</code> at every rest plateau.</li>
+          <li><strong>Why this is vastly better:</strong>
+            <ul>
+              <li>Every walk starts cleanly at <code>0 m</code> and rises <strong>strictly upward (+)</strong> for both left and right feet together.</li>
+              <li>Peak height of every walk reads directly against the dashed <code>target X m</code> reference line (e.g. a 5 m walk peaks at ~5 m regardless of what happened 90 s earlier!).</li>
+              <li>Completely immune to 2-minute single-foot yaw drift across wide G3 windows.</li>
+            </ul>
+          </li>
+          <li>Update y-axis label to <code>walk excursion [m] (resets at rest)</code>.</li>
+        </ol>
+      </div>
+    </div>
+  </article>
+
+  <!-- ITEM 3 -->
+  <article class="item" id="item-3" data-tier="med" style="--c:var(--p-med)">
+    <div class="item-head">
+      <div class="item-title">
+        <span class="item-id">#3</span>
+        <h3>Start Snugging Clarification &amp; Consistent Status Labeling</h3>
+      </div>
+      <div>
+        <span class="chip med">Med</span>
+        <span class="tag ok">Already 189/189</span>
+        <span class="tag ok">Quick (~20 min)</span>
+      </div>
+    </div>
+    <div class="item-meta">
+      <span><b>Data:</b> <code>s07_s08</code> (all 189 matched bouts verified)</span>
+      <span><b>Doc notes:</b> Oct. 9, 2026</span>
+      <span><b>Files:</b> <code>src/brock_functions.py</code> (<code>find_straight_gait_window</code> L381, <code>_stop_note</code> L1414, <code>_render_inspect_block</code> L1579)</span>
+    </div>
+    <blockquote class="quote">"Snugging at start only happens when missing steps are found before start? If so, we should standardize to snug at the beginning every time"</blockquote>
+
+    <div class="cols2">
+      <div class="box">
+        <h4>Verified Behavior on All 189 <code>s07_s08</code> Bouts</h4>
+        <ul>
+          <li><strong>Good news — start snugging ALREADY runs on 100% of bouts!</strong> Checking all 189 matched bouts in <code>s07_s08</code>: <code>start_from == 'snug'</code> on <strong>189/189 bouts</strong> (and <code>RESNUG_MANUAL = True</code> snugs manual windows the same way).</li>
+          <li>Start snug offset (<code>gait_start − Start_press</code>) spans <code>−3.00 s</code> to <code>+4.09 s</code> (median <code>−0.16 s</code>): <strong>111 bouts</strong> snugged earlier than the Start press, and <strong>78 bouts</strong> snugged later (trimming waiting time after the Start press).</li>
+          <li><strong>Why it looked selective:</strong> In <code>_stop_note()</code> (<code>line 1417</code>), the figure text box prints <code>"start moved X.X s earlier (already stepping)"</code> <em>only</em> when Fix B (<code>chain_back_s &gt; 0</code>, 24/189 bouts) fires. On the other 165 bouts, the annotation explicitly says <code>"end trimmed Z.ZZ s"</code> while saying nothing about start snugging — and the vertical <code>t=0</code> line has no `"Snug start"` label (unlike the bold purple `"Snug end"` label!).</li>
+        </ul>
+      </div>
+      <div class="fix-panel">
+        <h4>Proposed Fix (Visual &amp; Documentation Clarity)</h4>
+        <ol>
+          <li>Add a clean <code>Snug start</code> annotation label on the <code>t=0</code> vertical line in <code>_render_inspect_block()</code> (matching the existing purple <code>Snug end</code> callout).</li>
+          <li>Update the bottom-left status box (<code>line 1580</code>) to state start snugging explicitly on every bout:
+            <pre>start snugged (reaction +0.42 s), gait ≈ 5.8 s; end trimmed 0.65 s</pre>
+            (and append <code>; chained −1.8 s earlier</code> only when Fix B also fired).</li>
+          <li>Add a 2-line note in the notebook markdown clarifying the difference between <strong>snug start</strong> (always runs, sets <code>t=0</code> to the velocity valley before the first swing) and <strong>chain-back</strong> (Fix B, extends search earlier only if stepping began before the Start press window).</li>
+        </ol>
+      </div>
+    </div>
+  </article>
+
+  <!-- ITEM 4 -->
+  <article class="item" id="item-4" data-tier="med" style="--c:var(--p-med)">
+    <div class="item-head">
+      <div class="item-title">
+        <span class="item-id">#4</span>
+        <h3>Standard Procedure for Throwing Out Bad Trials</h3>
+      </div>
+      <div>
+        <span class="chip med">Med</span>
+        <span class="tag">Clarification / Workflow</span>
+        <span class="tag ok">Quick/Med (~1 hr)</span>
+      </div>
+    </div>
+    <div class="item-meta">
+      <span><b>Data:</b> <code>s07_s08</code> Trial 2, rep 1, person B (also note T2 r2: "Participant 2 did not hold box")</span>
+      <span><b>Doc notes:</b> Oct. 9, 2026</span>
+      <span><b>Files:</b> <code>src/brock_functions.py</code> (<code>ManualScoring.unmatch</code> L3377, <code>apply_manual_rescore</code> L2982)</span>
+    </div>
+    <blockquote class="quote">"what is the procedure for throwing out bad trials - placeholder or empty output variables? Etc. Can discuss best approach"</blockquote>
+
+    <div class="cols2">
+      <div class="box">
+        <h4>What Exists Today &amp; Where the Gap Is</h4>
+        <ul>
+          <li><strong>Core mechanism already exists:</strong> Notebook cell <strong>G4</strong> (<code>UNMATCH = [(2, 1, 'b')]</code> → <code>scoring.unmatch(trial, rep, person)</code>) writes a row with empty <code>start_s, stop_s</code> into <code>brock_&lt;tag&gt;_manual_rescore.csv</code>.</li>
+          <li><code>apply_manual_rescore()</code> keeps the row as a <strong>placeholder</strong> in the 192-row CSV (preserving <code>trial, rep, bout, distance_m, package, pose, walker</code>), clears all outcome metrics (<code>start_s, stop_s, walked_m, gait_duration_s, ...</code>) to <code>NaN</code>, and sets <code>manual = True</code>.</li>
+          <li><strong>Gap:</strong> Right now <code>NaN</code> outcomes conflate <em>three different things</em>: (1) missing button presses (<code>missed</code>), (2) alignment mismatch cleared for re-scoring, and (3) <strong>scientifically invalid / excluded trials</strong> (e.g. participant dropped box, didn't hold box, tripped). There is no <code>qc_status</code> or <code>qc_note</code> reason column, and no one-click discard button in G2.</li>
+        </ul>
+      </div>
+      <div class="fix-panel">
+        <h4>Recommended Best Practice &amp; Proposed Fix</h4>
+        <ol>
+          <li><strong>Always keep placeholder rows with <code>NaN</code> outcomes</strong> (never delete rows from the 192-row table). This preserves factorial balance, makes exclusion counts auditable for manuscripts (e.g. "12/192 bouts excluded: 4 missing presses, 8 protocol errors"), and prevents silent join bugs.</li>
+          <li>Add optional <code>action</code> (<code>rescore | unmatch | exclude</code>) and <code>note</code> columns to <code>manual_rescore.csv</code> (backward-compatible: old 5-column CSVs default empty times to <code>unmatch</code>).</li>
+          <li>Add <code>scoring.exclude(trial, rep, person, reason='...')</code> (exposed in G4 as <code>EXCLUDE = [(2, 1, 'b', 'missed last step / bad trial')]</code>) plus an optional <strong>"exclude bout"</strong> button in G2.</li>
+          <li>Output <code>qc_status</code> (<code>'ok' | 'manual_rescored' | 'missed' | 'excluded'</code>) and <code>qc_note</code> in <code>manual_aligned.csv</code> (and omit <code>excluded</code>/<code>missed</code> rows from <code>_steps.csv</code> / <code>_trajectories</code>). Downstream R/Python scripts simply filter <code>qc_status.isin(['ok', 'manual_rescored'])</code>.</li>
+        </ol>
+      </div>
+    </div>
+  </article>
+</section>
+
+<!-- ==================== TIER 4: LOW-MED ==================== -->
+<section class="tier-group" data-section-tier="lowmed">
+  <h2><span class="chip lowmed">Tier 4 · Low-Med Priority</span> Direction Validation &amp; Step Mechanics (2 items)</h2>
+
+  <!-- ITEM 7 -->
+  <article class="item" id="item-7" data-tier="lowmed" style="--c:var(--p-lowmed)">
+    <div class="item-head">
+      <div class="item-title">
+        <span class="item-id">#7</span>
+        <h3>Prevent / Flag Capturing Return Bout When Buttons Are Far Off (Heading Test)</h3>
+      </div>
+      <div>
+        <span class="chip lowmed">Low-Med</span>
+        <span class="tag">Automation improvement</span>
+        <span class="tag warn">Med (~2–3 hr)</span>
+      </div>
+    </div>
+    <div class="item-meta">
+      <span><b>Data:</b> <code>s07_s08</code> Trial 45, rep 1, bout 2 (<code>right_foot_b</code>)</span>
+      <span><b>Doc notes:</b> Oct. 9, 2026</span>
+      <span><b>Files:</b> <code>src/brock_functions.py</code> (<code>align_snips_to_expected</code> L916, <code>assign_walkers_by_protocol</code> L1261)</span>
+    </div>
+    <blockquote class="quote">"we think the algorithm captured the return bout because buttons were very far off, maybe we can use heading data to help flag these cases?"</blockquote>
+
+    <div class="evidence">
+      <strong>Verified on <code>s07_s08 T45 r1 b2</code> — Confirmed Return Capture + Magnetometer vs Gyro Heading Test:</strong>
+      <div class="tbl" style="margin-top:6px">
+        <table>
+          <thead>
+            <tr><th>Snip</th><th>Window [s]</th><th>Clicked vs Inferred</th><th><code>align_max_m</code> (who)</th><th>Person B dist</th><th>Gyro Heading</th><th>Mag Heading (cal)</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="mono">#86 (b1)</td>
+              <td class="mono">3706.09–3709.87</td>
+              <td>Clicked</td>
+              <td class="mono">4.50 m (A)</td>
+              <td class="mono">2.63 m</td>
+              <td>A outbound</td>
+              <td>—</td>
+            </tr>
+            <tr>
+              <td class="mono"><strong>#87 (REAL b2)</strong></td>
+              <td class="mono">3720.07–3726.13</td>
+              <td><strong>Clicked</strong></td>
+              <td class="mono">4.31 m (B)</td>
+              <td class="mono"><strong>4.31 m</strong></td>
+              <td class="mono"><strong>−3.1°</strong> (outbound)</td>
+              <td class="mono">L: 124°, R: 32° <span class="tag err">noisy</span></td>
+            </tr>
+            <tr>
+              <td class="mono">#88 (CAPTURED)</td>
+              <td class="mono">3728.35–3732.06</td>
+              <td><span class="tag warn">Inferred stop</span></td>
+              <td class="mono">5.48 m (<strong>A!</strong>)</td>
+              <td class="mono">3.59 m</td>
+              <td class="mono"><strong>+170.8° (Δ=174°!)</strong></td>
+              <td class="mono">L: 63°, R: 37° <span class="tag err">inverted</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p style="margin-top:6px"><strong>Why indoor magnetometer heading cannot be used:</strong> Across all 189 outbound bouts in <code>s07_s08</code>, raw and hard-iron-calibrated magnetometer vectors show <strong>58°–83° median spread</strong> due to hallway steel/rebar magnetic distortion (and read closer to "outbound" on the return walk than on the real outbound walk!). <strong>Short-window gyro-integrated heading</strong>, however, drifts &lt; 2° over 20 s and cleanly reveals the exact <strong>174° reversal</strong> between #87 and #88.</p>
+    </div>
+
+    <div class="fix-panel">
+      <h4>Proposed Fix (Fix Alignment Root Causes + Add Gyro Reversal Flag)</h4>
+      <ol>
+        <li><strong>Fix the three alignment causes that let #88 beat #87 in the first place:</strong>
+          <ul>
+            <li>Penalize <code>inferred=True</code> snips slightly in <code>align_snips_to_expected()</code> (e.g. <code>+0.15</code> cost) so a real clicked Start+Stop pair (#87) beats an inferred orphan Start (#88).</li>
+            <li>Score <code>dcost</code> using the <strong>protocol-expected walker's feet</strong> (pass <code>first_walker</code> into alignment) instead of <code>max</code> over all 4 feet — on #88, Person B only moved <code>3.59 m</code> while #87 was <code>4.31 m</code> (closer to 5.0 m), so #87 wins outright!</li>
+            <li>Fix <code>tcost()</code> (<code>line 964</code>): currently it checks <code>times[i-1] − times[i-2]</code> (comparing #88 against the <em>skipped</em> #87 = 8.3 s instead of matched #86 = 22.3 s).</li>
+          </ul>
+        </li>
+        <li><strong>Add a gyro-heading <code>possible_return</code> QC flag (no magnetometer needed):</strong> For any matched bout where <code>inferred=True</code>, <code>walker_changed=True</code>, or an unmatched <code>extra</code> snip sits within 15 s before it, mechanize the walker's foot over <code>[start_s − 15 s, stop_s + 5 s]</code>. If an equal-distance walk by the same person precedes the matched bout with a <strong>135°–225° gyro travel-direction reversal</strong>, flag <code>possible_return = True</code> in the bout table and print a red warning on the SVG title.</li>
+      </ol>
+    </div>
+  </article>
+
+  <!-- ITEM 11 -->
+  <article class="item" id="item-11" data-tier="lowmed" style="--c:var(--p-lowmed)">
+    <div class="item-head">
+      <div class="item-title">
+        <span class="item-id">#11</span>
+        <h3>How Strides Become Steps (Current Algorithm) &amp; Occasional Choppy Speeds</h3>
+      </div>
+      <div>
+        <span class="chip lowmed">Low-Med</span>
+        <span class="tag info">Clarification + #10 Fix</span>
+        <span class="tag ok">Quick/Med</span>
+      </div>
+    </div>
+    <div class="item-meta">
+      <span><b>Data:</b> general (follow-up to <a href="#item-10">#10</a>)</span>
+      <span><b>Doc notes:</b> Nov. 3, 2026</span>
+      <span><b>Files:</b> <code>src/stride_imu/inertial.py</code> (<code>steps_from_footfalls</code> L1607–1787, <code>touchdown_map</code> L1341)</span>
+    </div>
+    <blockquote class="quote">"Follow up from Item 10. Can you please remind us how strides are turned into steps? Some Occasional choppy step velocity trajectories in other sessions/participants (only here and there)"</blockquote>
+
+    <div class="cols2">
+      <div class="box">
+        <h4>Plain-Language Explanation (Important Update: No Longer Uses Strides!)</h4>
+        <ol>
+          <li><strong>Strides are no longer used for Brock bouts:</strong> Since Oct 3 (<code>afbf137</code>), <code>bout_sync_strides_steps()</code> calls <code>steps_from_footfalls()</code> directly (<code>steps_from_strides</code> is just a legacy wrapper).</li>
+          <li><strong>Touchdown detection:</strong> Each foot finds stance plateaus (<code>Wm &lt; 30°/s</code> &amp; <code>|‖A‖ − g| &lt; 1 m/s²</code>) and one footfall per stance; <code>touchdown_map()</code> bridges <code>&le; 0.15 s</code> blips and snaps each footfall to the <strong>start of its stationary plateau</strong>.</li>
+          <li><strong>Step pairing:</strong> Left and right touchdowns are merged chronologically (<code>L → R → L → R</code>), dropping the first-swinging foot's pre-walk stance and anchoring Step 1 at snug gait start <code>g</code>.</li>
+          <li><strong>Step speed formula:</strong> For each opposite-foot pair <code>[i0, i1]</code> with duration <code>dt = (i1 − i0) · period</code>:
+            <pre>step_speed = (‖P_L[i1] − P_L[i0]‖ + ‖P_R[i1] − P_R[i0]‖) / (2 · dt)</pre>
+            That is the true progression speed of the <strong>midpoint between both feet</strong> over that single step.</li>
+        </ol>
+      </div>
+      <div class="fix-panel">
+        <h4>Why Occasional Choppiness Happens Elsewhere &amp; Proposed Fix</h4>
+        <ul>
+          <li><strong>Root causes:</strong> (a) A single heel-strike bounce, cushioned heel, or slight sensor wobble keeps <code>Wm &ge; 30°/s</code> for 0.15–0.30 s after contact, delaying that one touchdown <code>i1</code> (making step <em>k</em> long/fast and step <em>k+1</em> tiny/slow); (b) a stance blip &gt; 0.15 s splits one plateau in two, snapping touchdown to the later fragment; or (c) a missed contact skips a pair (<code>n_same_foot_skips &gt; 0</code>).</li>
+          <li><strong>Fix:</strong> Implementing <a href="#item-10">#10</a>'s <strong><code>Vm &lt; 0.35 m/s</code> velocity-plateau touchdown snapping</strong> directly eliminates these isolated glitches across clean sessions too (on clean <code>s05_s06</code> Person A, skips dropped <code>1 → 0</code> and choppy bouts dropped <code>7 → 5</code>).</li>
+          <li><strong>QC visibility:</strong> Export <code>n_steps</code>, <code>n_same_foot_skips</code>, and <code>step_speed_chop_mps</code> (median consecutive steady-state <code>|Δspeed|</code>) in the bout CSV, and add a short "How step speed works" box to the notebook markdown.</li>
+        </ul>
+      </div>
+    </div>
+  </article>
+</section>
+
+<!-- ==================== TIER 5: LOW ==================== -->
+<section class="tier-group" data-section-tier="low">
+  <h2><span class="chip low">Tier 5 · Low Priority</span> Edge-Case Tooling &amp; Visual Polish (2 items)</h2>
+
+  <!-- ITEM 1 -->
+  <article class="item" id="item-1" data-tier="low" style="--c:var(--p-low)">
+    <div class="item-head">
+      <div class="item-title">
+        <span class="item-id">#1</span>
+        <h3>Using G3 to Find Trial 1 When Start/End Buttons Are Missing</h3>
+      </div>
+      <div>
+        <span class="chip low">Low (edge case)</span>
+        <span class="tag">Feature / Clarification</span>
+        <span class="tag ok">Quick/Med (~1 hr)</span>
+      </div>
+    </div>
+    <div class="item-meta">
+      <span><b>Data:</b> <code>s07_s08</code> Trial 1, rep 1 (target 5.0 m, <code>ring</code>, <code>ground</code>)</span>
+      <span><b>Doc notes:</b> Oct. 9, 2026</span>
+      <span><b>Files:</b> <code>src/brock_functions.py</code> (<code>manual_correct</code> L2885–2915), <code>src/stride_imu/plotting.py</code> (<code>assign_bout_times</code> L442)</span>
+    </div>
+    <blockquote class="quote">"When trial 1 is missing start/end buttons, is there a way to use G3 to find it?"</blockquote>
+
+    <div class="evidence">
+      <strong>Actual IMU Scan of <code>s07_s08</code> Before Trial 2 (first button press at <code>884.35 s</code>):</strong>
+      <p>G3 currently extrapolates Trial 1 to <code>823.4 s / 856.1 s</code> and opens <code>[756.5, 923.0] s</code> — <strong>which clips off Person A's outbound 5 m walk by 9 seconds!</strong> Scanning earlier reveals two complete 5 m out-and-back pairs (one practice, one Trial 1 — confirm which via video):</p>
+      <div class="tbl" style="margin-top:6px">
+        <table>
+          <thead>
+            <tr><th>Candidate Pair</th><th>Person A Outbound</th><th>Person A Return</th><th>Person B Outbound</th><th>Person B Return</th><th>Context</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Pair 1 (earlier)</strong></td>
+              <td class="mono">630.3–637.3 s (4.35 m, 11 st)</td>
+              <td class="mono">638.3–644.4 s (4.57 m)</td>
+              <td class="mono">647.2–653.3 s (4.22 m, 8 st)</td>
+              <td class="mono">655.9–663.3 s (4.74 m)</td>
+              <td>~220 s before T2 (likely practice)</td>
+            </tr>
+            <tr>
+              <td><strong>Pair 2 (closest)</strong></td>
+              <td class="mono"><strong>747.7–753.2 s (4.04 m, 8 st)</strong></td>
+              <td class="mono">756.6–762.0 s (5.47 m)</td>
+              <td class="mono"><strong>767.2–772.3 s (4.72 m, 9 st)</strong></td>
+              <td class="mono">775.4–780.9 s (5.17 m)</td>
+              <td>Followed by setup walk to 12 m cone (791–864 s) → T2 at 884.3 s</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="fix-panel">
+      <h4>How to Do It Today + Proposed Code Improvement</h4>
+      <ol>
+        <li><strong>Works right now in G3 (zero code changes):</strong> Call <code>scoring.click([(1, 1)], neighbor_s=150)</code>, OR open G3 normally and type <code>from = 620</code>, <code>to = 885</code> into the bottom-right TextBoxes and press Enter. Then click <code>rescore A</code> (<code>747.7–753.2 s</code>) and <code>rescore B</code> (<code>767.2–772.3 s</code>) after confirming Pair 2 vs Pair 1 on video.</li>
+        <li><strong>Proposed automation in <code>manual_correct()</code> (<code>line 2913</code>):</strong> Detect when a requested missed trial sits <em>before the first matched bout</em> (or after the last) and automatically widen the backward window to <code>max(pad_s, neighbor_s, 180.0)</code> so Trial 1 is never clipped by default.</li>
+        <li><strong>Optional helper <code>find_missing_trial_candidates(feet, t_before_s, target_m, first_walker)</code>:</strong> Scans quiet-separated walks before <code>t_before_s</code>, pairs consecutive <code>(A, B)</code> walks matching <code>target_m ± 35%</code>, and marks them on G3 (paired with <a href="#item-2">#2</a>'s resetting excursion plot so 5 m walks jump out visually!).</li>
+      </ol>
+    </div>
+  </article>
+
+  <!-- ITEM 13 -->
+  <article class="item" id="item-13" data-tier="low" style="--c:var(--p-low)">
+    <div class="item-head">
+      <div class="item-title">
+        <span class="item-id">#13</span>
+        <h3>Make Analyzed Trial Label in Top SVG Overview as Clear as Neighboring Trials</h3>
+      </div>
+      <div>
+        <span class="chip low">Low (smaller detail)</span>
+        <span class="tag">Feature / Fix</span>
+        <span class="tag ok">Quick (~15 min)</span>
+      </div>
+    </div>
+    <div class="item-meta">
+      <span><b>Data:</b> general (all trial-rep SVGs)</span>
+      <span><b>Doc notes:</b> Nov. 3, 2026</span>
+      <span><b>Files:</b> <code>src/brock_functions.py</code> (<code>_draw_neighbor_bouts</code> L1952 vs <code>_shade_overview_bout</code> L1977)</span>
+    </div>
+    <blockquote class="quote">"trial labeling in svgs (top plot) is much clearer for neighboring trials (white backgrounds) than for the one being analyzed, would be nice to make clearer"</blockquote>
+
+    <div class="cols2">
+      <div class="box">
+        <h4>Exact Styling Discrepancy Found</h4>
+        <ul>
+          <li><strong>Neighbors (<code>_draw_neighbor_bouts</code>, L1957–1965):</strong> <code>alpha=0.15</code> span, dotted boundary lines, <strong><code>fontweight='bold'</code></strong>, <code>zorder=5</code>, and an opaque <strong>white <code>bbox</code> (<code>alpha=0.85</code>)</strong> — crisp and legible.</li>
+          <li><strong>Analyzed trial (<code>_shade_overview_bout</code>, L1981–1986):</strong> weaker <code>alpha=0.10</code> span, no boundary lines, non-bold text, default <code>zorder</code>, and <strong>no white background box</strong> — so foot-speed traces draw straight through the label!</li>
+        </ul>
+      </div>
+      <div class="fix-panel">
+        <h4>Proposed Fix (5-Line Change in <code>_shade_overview_bout</code>)</h4>
+        <ol>
+          <li>Give the analyzed trial's bouts <em>higher</em> visual prominence than neighbors:
+            <pre>ax.axvspan(g0, g1, color=color, alpha=0.18, lw=0)
+for t_edge in (g0, g1):
+    ax.axvline(t_edge, color=color, lw=1.2, ls='-', alpha=0.85)
+ax.text(g0, 0.98, f' T{trial} r{rep} b{bout} ({who})',
+        transform=ax.get_xaxis_transform(), va='top', ha='left',
+        fontsize=8, fontweight='bold', color=color, zorder=6,
+        bbox=dict(boxstyle='round,pad=0.2', fc='white',
+                  ec=color, lw=0.9, alpha=0.95))</pre>
+          </li>
+          <li>Combine directly with <a href="#item-12">#12</a> so the prominent label and shaded band mark the exact post-algorithm gait window.</li>
+        </ol>
+      </div>
+    </div>
+  </article>
+</section>
+
+<!-- ==================== IMPLEMENTATION ROADMAP ==================== -->
+<section>
+  <h2>Recommended Implementation Order (4 Clean Batches)</h2>
+  <p class="soft">Grouping items that touch the same functions minimizes merge churn and delivers the highest-priority user value first.</p>
+  <div class="roadmap">
+    <div class="batch" style="--b:var(--p-high)">
+      <h4>Batch 1 · Metadata, SVGs &amp; Trajectory Exports (~3 hr)</h4>
+      <p class="mono">Items #6, #15, #8, #12, #13, #3</p>
+      <ul>
+        <li>Carry <code>pose</code>, <code>session</code>, <code>imu_person</code>, and <code>participant_id</code> through <code>expected_bouts()</code> &amp; <code>assign_walkers_by_protocol()</code>.</li>
+        <li>Update SVG suptitles (#6), overview gait shading (#12), bold white-boxed bout labels (#13), and explicit snug-start callouts (#3).</li>
+        <li>Add <code>export_step_and_trajectory_tables()</code> writing <code>_steps.csv</code> &amp; <code>_trajectories.parquet</code> (#8).</li>
+      </ul>
+    </div>
+    <div class="batch" style="--b:var(--p-med)">
+      <h4>Batch 2 · Step Timing &amp; Loose-Sensor Robustness (~4 hr)</h4>
+      <p class="mono">Items #10, #11, #14</p>
+      <ul>
+        <li>Switch touchdown snapping in <code>steps_from_footfalls()</code> to velocity-quiet plateaus (<code>Vm &lt; 0.35 m/s</code>) + add opt-in per-foot <code>FOOTFALL_OVERRIDES</code> (#10, #11).</li>
+        <li>Add two-tier slow first-step look-back (0.55–0.90 m/s) + stance ZUPT pin at gait start (#14).</li>
+        <li>Verify zero regressions on <code>s07_s08</code> and <code>s05_s06</code> via <code>scripts/ab_review.py</code>.</li>
+      </ul>
+    </div>
+    <div class="batch" style="--b:var(--p-medhigh)">
+      <h4>Batch 3 · Alignment &amp; End-of-Bout Automation (~5 hr)</h4>
+      <p class="mono">Items #9, #5, #7</p>
+      <ul>
+        <li>Add <code>EXCLUDE_TIME_WINDOWS</code>, <code>redo_at_end</code>, and <code>anchors</code> for sessions with redone trials like <code>s11_s12</code> (#9).</li>
+        <li>Fix <code>stop_after()</code> lookahead bug + add forward swing chaining guarded by <code>WALKBACK_CUT</code> (#5).</li>
+        <li>Penalize <code>inferred</code> snips, score alignment by protocol walker, fix <code>tcost</code>, and add gyro-heading <code>possible_return</code> flag (#7).</li>
+      </ul>
+    </div>
+    <div class="batch" style="--b:var(--p-low)">
+      <h4>Batch 4 · Manual Scoring &amp; QC Polish (~2.5 hr)</h4>
+      <p class="mono">Items #4, #2, #1</p>
+      <ul>
+        <li>Add <code>scoring.exclude(trial, rep, person, reason)</code>, <code>qc_status</code>/<code>qc_note</code> columns, and G2 discard button (#4).</li>
+        <li>Replace unsigned <code>‖P(t)−P(0)‖</code> in G3 with per-walk resetting excursion (#2).</li>
+        <li>Auto-widen G3 window to 180 s for edge missed trials (Trial 1) + candidate walk finder (#1).</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <span>Generated 2026-11-29 · Repo <code>stride_estimation_imu @ b041365</code></span>
+  <span>Datasets inspected: <code>s07_s08</code> (192 bouts), <code>s05_s06</code> (192 bouts), <code>SubInfo2.xlsx</code></span>
+</footer>
+
+</main>
+<script>
+(function(){
+  const btns = document.querySelectorAll('.fbtn');
+  const items = document.querySelectorAll('.item');
+  const rows = document.querySelectorAll('tbody tr[data-tier]');
+  const groups = document.querySelectorAll('.tier-group');
+  btns.forEach(btn => btn.addEventListener('click', () => {
+    const f = btn.dataset.filter;
+    btns.forEach(b => b.classList.toggle('active', b === btn));
+    items.forEach(el => {
+      el.dataset.hidden = (f !== 'all' && el.dataset.tier !== f) ? 'true' : 'false';
+    });
+    rows.forEach(r => {
+      r.style.display = (f !== 'all' && r.dataset.tier !== f) ? 'none' : '';
+    });
+    groups.forEach(g => {
+      g.style.display = (f !== 'all' && g.dataset.sectionTier !== f) ? 'none' : '';
+    });
+  }));
+  const themeBtn = document.getElementById('themeBtn');
+  themeBtn.addEventListener('click', () => {
+    const root = document.documentElement;
+    const isDark = root.dataset.theme === 'dark' ||
+      (!root.dataset.theme && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    root.dataset.theme = isDark ? 'light' : 'dark';
+  });
+})();
+</script>
+</body>
+</html>

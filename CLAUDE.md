@@ -1311,3 +1311,45 @@ User-directed ("do both"). All three in the shared engine/pipeline:
   `figures/s07_s08_stash_2026-10-05_threshold1.25/`. Cached auto_aligned CSV
   NOT rewritten (notebook C regenerates it). The manual worklist report
   (reports/s07_s08_manual_worklist.*) predates this change - stale.
+
+### 2026-12-03 — Work-item triage report + Batches 1 & 2 implemented
+
+- **Triage report:** `reports/2026-11-29_work_items_report.html` (all 15 items
+  from `Nov11_2026` spreadsheet audited against code + real `s07_s08` and
+  `s05_s06` data, sorted by priority).
+- **Batch 1 — Metadata, SVGs & Trajectory Exports (#6, #15, #8, #12, #13, #3):**
+  - `load_condition_table` / `expected_bouts` now normalize and carry `pose`;
+    `_build_inspect_figure` & `manual_correct` suptitles display distance,
+    package size, and hand-off pose (#6).
+  - `subject_ids_from_xlsx(xlsx, sheet)` + `assign_walkers_by_protocol(...,
+    subject_ids=, session_tag=)` populate `session`, `imu_person` (`A`/`B`),
+    and `participant_id` (`s07`/`s08`, etc.) on every row including missed
+    bouts; `_bout_title`, `_shade_overview_bout`, and `_neighbor_bouts` display
+    `participant_id` when present (#15).
+  - `_render_inspect_block` explicitly labels `t=0` (`Snug start` / `Manual
+    start` / `Walk onset`) and reports `start snugged` in the status box (#3).
+  - `_shade_overview_bout` / `_neighbor_bouts` shade the post-algorithm gait
+    window `[gait_start_s, gait_end_s]` with solid borders and bold white-boxed
+    labels (`zorder=6`), plus a subtle dashed raw-press overlay when raw presses
+    differ by > 0.5 s (#12, #13).
+  - `export_step_and_trajectory_tables()` writes `brock_<tag>_steps.csv` (with
+    step-0 zero anchor) and `brock_<tag>_trajectories.csv.gz` (128 Hz, t>=0,
+    rotated to match `draw_overhead`); wired into `demo_brock_s07_s08_auto.ipynb`
+    (#8).
+- **Batch 2 — Per-foot footfall overrides & QC metrics (#10, #11, #14):**
+  - Standard gyro+accel `foot_fall()` / `touchdown_map(stationary_periods)`
+    kept completely unchanged (user-directed: no post-ZUPT `Vm` footfall
+    redefinition).
+  - Fixed `compute_position_two_imus()` (which had hardcoded `W_FF=30, A_FF=1`)
+    to respect shared and per-foot `left_W_FF`/`right_W_FF`/`left_A_FF`/
+    `right_A_FF`; added opt-in `FOOTFALL_OVERRIDES` in `brock_functions.py`
+    (verified on `s05_s06`: `{'right_foot_b': {'W_FF': 60, 'A_FF': 2.0}}` cuts
+    `T26 r1 b2` choppiness `0.810 -> 0.073 m/s` and `T19 r1 b2` `0.224 -> 0.051`
+    with Person A untouched).
+  - Added `step_speed_choppiness()` and surfaced `n_steps`,
+    `n_same_foot_skips`, `step_speed_chop_mps` in `add_gait_timing()`.
+  - Added opt-in two-tier slow first-step look-back to `snug_start()`
+    (`DEFAULT_INIT_FOOTSPEED_HIGH = 0.0` OFF by default: testing `0.55` on
+    `s07_s08` pulled 19/189 clean bouts ~0.8 s back onto pre-walk drift with 0
+    steps gained).
+- **Tests:** 68/68 passing (`test_batch1_metadata_exports.py` + `test_batch2_step_timing.py` + 41 existing).

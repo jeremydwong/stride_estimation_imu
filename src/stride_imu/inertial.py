@@ -12,11 +12,13 @@ DEFAULT_START_FOOTSPEED_HIGH = 0.9   # a "committed swing" (was 1.25 until
                                      # 2026-10-08: missed slow first/closing steps)
 DEFAULT_START_FOOTSPEED_LOW = 0.2
 
-# Two-tier initiation look-back for snug_start: after finding the first
-# >= DEFAULT_START_FOOTSPEED_HIGH swing, allow pulling back onto at most one
-# preceding opposite-foot slow step (>= DEFAULT_INIT_FOOTSPEED_HIGH) within
+# Two-tier initiation look-back for snug_start (OPT-IN, off by default = 0.0):
+# when enabled (e.g. init_high=0.55), after finding the first >= *_HIGH swing,
+# allow pulling back onto at most one preceding opposite-foot slow step within
 # DEFAULT_INIT_MAX_GAP_S if its horizontal displacement >= DEFAULT_INIT_MIN_DISP.
-DEFAULT_INIT_FOOTSPEED_HIGH = 0.55   # m/s
+# Kept 0.0 by default: testing 0.55 on s07_s08 (189 bouts) pulled 19 clean bouts
+# ~0.8 s back onto pre-walk drift/weight-shifts with 0 steps gained.
+DEFAULT_INIT_FOOTSPEED_HIGH = 0.0    # m/s (0 = disabled; opt-in e.g. 0.55)
 DEFAULT_INIT_MIN_DISP = 0.15         # m
 DEFAULT_INIT_MAX_GAP_S = 0.6         # s
 

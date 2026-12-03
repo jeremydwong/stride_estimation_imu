@@ -1447,7 +1447,8 @@ def add_gait_timing(feet, aligned, only=None, resnug=True, cache=None):
     """
     out = _upgrade_columns(aligned)
     for col in ('gait_start_s', 'gait_end_s', 'gait_duration_s',
-                'end_extended_s', 'walked_m', 'walked_error_m', 'chain_back_s'):
+                'end_extended_s', 'walked_m', 'walked_error_m', 'chain_back_s',
+                'n_steps', 'n_same_foot_skips', 'step_speed_chop_mps'):
         if col not in out:
             out[col] = np.nan
     for col in ('stop_found', 'came_back', 'walkback_cut'):
@@ -1461,19 +1462,22 @@ def add_gait_timing(feet, aligned, only=None, resnug=True, cache=None):
     # in scope but no window (missed, or unmatched by hand): no gait
     for idx in out.index[scope & ~has_win]:
         out.loc[idx, ['gait_start_s', 'gait_end_s', 'gait_duration_s',
-                      'end_extended_s', 'walked_m', 'walked_error_m']] = np.nan
+                      'end_extended_s', 'walked_m', 'walked_error_m',
+                      'n_steps', 'n_same_foot_skips', 'step_speed_chop_mps']] = np.nan
         out.loc[idx, ['stop_found', 'came_back']] = pd.NA
     sel = has_win & scope
+    ov_key = tuple(sorted((k, tuple(sorted(v.items())))
+                          for k, v in FOOTFALL_OVERRIDES.items()))
     for idx in out.index[sel]:
         row = out.loc[idx]
         person = str(row['walker']).rsplit('_', 1)[-1]
         manual = bool(row.get('manual', False) == True)
-        key = ('gait3', person, float(row['start_s']), float(row['stop_s']),
-               manual, resnug, WALKBACK_CUT, CHAIN_BACK)
+        key = ('gait4', person, float(row['start_s']), float(row['stop_s']),
+               manual, resnug, WALKBACK_CUT, CHAIN_BACK, ov_key)
         if cache is not None and key in cache:
-            g0, g1, stop, ext, walked, came_back, wbc, chain = cache[key]
+            g0, g1, stop, ext, walked, came_back, wbc, chain, nst, nsk, chop = cache[key]
         else:
-            g0 = g1 = ext = walked = chain = np.nan
+            g0 = g1 = ext = walked = chain = nst = nsk = chop = np.nan
             came_back = wbc = pd.NA
             stop = pd.NA
             subject = {'a': 's1', 'b': 's2'}.get(person)
@@ -1491,13 +1495,19 @@ def add_gait_timing(feet, aligned, only=None, resnug=True, cache=None):
                     walked, came_back = travel['mean'], travel['came_back']
                     wbc = bool(r.get('walkback_cut', False))
                     chain = float(r.get('chain_back_s', 0.0))
+                    nst = float(r.get('n_steps', len(r['steps']['time'])))
+                    nsk = float(r['steps'].get('n_same_foot_skips', 0))
+                    chop = float(imu.step_speed_choppiness(r['steps']))
                 except Exception:
                     pass
             if cache is not None:
-                cache[key] = (g0, g1, stop, ext, walked, came_back, wbc, chain)
+                cache[key] = (g0, g1, stop, ext, walked, came_back, wbc, chain,
+                              nst, nsk, chop)
         out.loc[idx, ['gait_start_s', 'gait_end_s', 'gait_duration_s',
-                      'end_extended_s', 'walked_m', 'walked_error_m']] = (
-            g0, g1, g1 - g0, ext, walked, walked - float(row['distance_m']))
+                      'end_extended_s', 'walked_m', 'walked_error_m',
+                      'n_steps', 'n_same_foot_skips', 'step_speed_chop_mps']] = (
+            g0, g1, g1 - g0, ext, walked, walked - float(row['distance_m']),
+            nst, nsk, chop)
         out.loc[idx, 'came_back'] = came_back
         out.loc[idx, 'stop_found'] = stop
         out.loc[idx, 'walkback_cut'] = wbc
@@ -2362,8 +2372,10 @@ def _neighbor_bouts(aligned, trial, rep, lo, hi):
     a = a[(a['nb_end'] >= lo) & (a['nb_start'] <= hi)]
     out = []
     for r in a.sort_values('nb_start').itertuples():
+        pid = getattr(r, 'participant_id', '')
+        pid_s = str(pid).strip() if pid is not None and pd.notna(pid) else ''
         w = str(r.walker) if pd.notna(r.walker) else ''
-        who = f' ({w[-1].upper()})' if w else ''
+        who = f' ({pid_s})' if pid_s else (f' ({w[-1].upper()})' if w else '')
         out.append((f'T{int(r.trial)} b{int(r.bout)}{who}',
                     float(r.nb_start), float(r.nb_end),
                     NEIGHBOR_COLORS[int(r.trial) % len(NEIGHBOR_COLORS)]))
@@ -2411,7 +2423,9 @@ def _shade_overview_bout(ax, row, start_s, stop_s, gait_start_s=None,
         ip = row.get('imu_person')
         person = str(ip).strip().lower() if ip is not None and pd.notna(ip) else ''
     color = OVERVIEW_COLOR.get(person, '0.5')
-    who = person.upper() if person else '?'
+    pid = row.get('participant_id') if hasattr(row, 'get') else None
+    pid_s = str(pid).strip() if pid is not None and pd.notna(pid) else ''
+    who = pid_s if pid_s else (person.upper() if person else '?')
 
     has_gait = (gait_start_s is not None and gait_end_s is not None
                 and np.isfinite(gait_start_s) and np.isfinite(gait_end_s))
