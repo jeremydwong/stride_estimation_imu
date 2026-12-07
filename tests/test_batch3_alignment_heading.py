@@ -221,7 +221,7 @@ class RedoneTrialsAlignmentTests(unittest.TestCase):
         tt = _make_trialtable(48)
         exp_sched = bf.expected_bouts(
             tt, reps=2, walkers_per_rep=2,
-            redo_at_end=range(49, 54), first_attempt_clicked=True)
+            redone_at_end=range(49, 54), first_attempt_clicked=True)
         self.assertIn('_discard_redo', exp_sched.columns)
         # 192 real bouts + 10 discarded bad-attempt bouts (5 trials * 2 bouts)
         self.assertEqual(len(exp_sched), 202)
@@ -242,7 +242,7 @@ class RedoneTrialsAlignmentTests(unittest.TestCase):
         measured = _make_measured_from_schedule(exp_sched, dist_overrides=overrides)
         res = bf.align_snips_to_trial_table(
             {}, None, tt, measured=measured,
-            redo_at_end=range(49, 54), first_attempt_clicked=True)
+            redone_at_end=range(49, 54), first_attempt_clicked=True)
 
         aligned = res['aligned']
         self.assertEqual(len(aligned), 192)

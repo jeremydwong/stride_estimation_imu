@@ -1369,15 +1369,15 @@ User-directed ("do both"). All three in the shared engine/pipeline:
     `T41 r1 b1`: +0.44 s, 9→11 steps, 6.89→7.29 m vs 8 m; `T29 r2 b1`: +0.74 s,
     11→13 steps, 7.24→7.75 m vs 8 m); `T41 r2 b1` stays cleanly at its handoff pause
     (7823.91 s), 0 run-ons.
-- **#9 Redone trials (`parse_trial_specs`, `exclude_windows`, `redo_at_end`, `redone_in_place`):**
+- **#9 Redone trials (`parse_trial_specs`, `exclude_windows`, `redone_at_end`, `redone_in_place`):**
   - Added `parse_trial_specs(specs, n_trials=48)` accepting both `(trial, rep)`
     tuples and `1..96` session trial numbers/ranges; added `exclude_windows`
     (`'s'`/`'min'`) on `automatically_score_movements_from_events()`.
-  - Added `redo_at_end`, `redone_in_place`, and `first_attempt_clicked=True` on
+  - Added `redone_at_end` (backward-compat alias `redo_at_end`), `redone_in_place`, and `first_attempt_clicked=True` on
     `expected_bouts()` and `align_snips_to_trial_table()`, absorbing botched
     attempts into `res['discarded_redo']` while returning `res['aligned']` sorted
     in canonical order. Verified 100% exact recovery on synthetic Trials 49–53
-    inserted into real `s07_s08` snips (both `redone_in_place` and `redo_at_end`).
+    inserted into real `s07_s08` snips (both `redone_in_place` and `redone_at_end`).
 - **#7 Return-bout prevention & per-`(foot, rep)` magnetometer heading flag:**
   - Upgraded `align_snips_to_expected()` to an exact Bellman-optimal DP tracking
     `D_match[i, j]` for within-trial `tcost` (eliminates both the skipped-snip

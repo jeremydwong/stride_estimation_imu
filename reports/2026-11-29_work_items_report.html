@@ -489,7 +489,7 @@ footer{
         <tr data-tier="medhigh" data-status="done">
           <td><span class="chip medhigh">Med-High</span></td>
           <td class="num">#9</td>
-          <td><span class="tag ok">Done · Batch 3</span> <code>exclude_windows</code>, <code>redone_in_place</code> &amp; <code>redo_at_end</code> (tuples or 1–96)</td>
+          <td><span class="tag ok">Done · Batch 3</span> <code>exclude_windows</code>, <code>redone_in_place</code> &amp; <code>redone_at_end</code> (tuples or 1–96)</td>
         </tr>
         <tr data-tier="medhigh" data-status="done">
           <td><span class="chip medhigh">Med-High</span></td>
@@ -721,7 +721,7 @@ footer{
             <ul>
               <li><code>EXCLUDE_TIME_MIN = []</code> → drops button presses in specified minute windows inside <code>automatically_score_movements_from_events()</code>.</li>
               <li><code>REDONE_IN_PLACE = []</code> → groups contiguous redone trials, absorbs the botched first block into <code>res['discarded_redo']</code>, and locks onto the clean immediate redo.</li>
-              <li><code>REDO_AT_END = []</code> (with <code>FIRST_ATTEMPT_CLICKED = True</code> by default) → absorbs botched clicks in place, matches the end-of-session redos, and sorts <code>res['aligned']</code> back into canonical <code>(rep, trial, bout)</code> order.</li>
+              <li><code>REDONE_AT_END = []</code> (with <code>FIRST_ATTEMPT_CLICKED = True</code> by default) → absorbs botched clicks in place, matches the end-of-session redos, and sorts <code>res['aligned']</code> back into canonical <code>(rep, trial, bout)</code> order.</li>
             </ul>
           </li>
           <li>Verified <strong>100% exact Rep 2 recovery (96/96 bouts)</strong> on synthetic Trials 49–53 spliced into real <code>s07_s08</code> snips for both modes (23 unit tests in <code>tests/test_batch3_alignment_heading.py</code>).</li>
@@ -730,7 +730,7 @@ footer{
     </div>
     <figure class="fig-card">
       <img src="2026-11-29_work_items_figures/item_09.png" loading="lazy" alt="Item #9 before/after verification figure">
-      <figcaption><span class="fig-hint">click to zoom</span><strong>Before vs After on real s07_s08 snips with botched + redone Trials 49–53 spliced in:</strong> without redo support (top), the aligner latches onto bad snips; with <code>redone_in_place=range(49,54)</code> (middle) or <code>redo_at_end=range(49,54)</code> (bottom), all 96/96 Rep 2 bouts align with 0 manual scoring.</figcaption>
+      <figcaption><span class="fig-hint">click to zoom</span><strong>Before vs After on real s07_s08 snips with botched + redone Trials 49–53 spliced in:</strong> without redo support (top), the aligner latches onto bad snips; with <code>redone_in_place=range(49,54)</code> (middle) or <code>redone_at_end=range(49,54)</code> (bottom), all 96/96 Rep 2 bouts align with 0 manual scoring.</figcaption>
     </figure>
   </article>
 
@@ -1410,7 +1410,7 @@ footer{
       <h4>Batch 3 · Alignment, Early Stop &amp; Heading <span class="tag ok">DONE · 81ae189 / efd44e7 / a0e7b42</span></h4>
       <p class="mono">Items #9, #5, #7</p>
       <ul>
-        <li>Added <code>exclude_windows</code>, <code>redone_in_place</code>, and <code>redo_at_end</code> (tuples or 1–96) for sessions with redone blocks (#9).</li>
+        <li>Added <code>exclude_windows</code>, <code>redone_in_place</code>, and <code>redone_at_end</code> (tuples or 1–96) for sessions with redone blocks (#9).</li>
         <li>Bumped <code>STOP_EXTEND_MAX_S = 5.0 s</code> + added <code>CHAIN_FORWARD = True</code> guarded by <code>WALKBACK_CUT</code> (#5).</li>
         <li>Exact Bellman-optimal DP + <code>inferred_penalty</code> + <code>nanmean</code> protocol walker (fixes <code>T45 r1 b2</code> #88→#87) + per-<code>(foot, rep)</code> magnetometer <code>heading_reversed</code> flag (#7).</li>
       </ul>

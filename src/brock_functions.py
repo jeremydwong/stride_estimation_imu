@@ -1083,8 +1083,8 @@ def parse_trial_specs(specs, n_trials=48):
 
 
 def expected_bouts(processed_trialtable, reps=2, walkers_per_rep=2,
-                   order='rep_major', redo_at_end=None, redone_in_place=None,
-                   first_attempt_clicked=True):
+                   order='rep_major', redone_at_end=None, redone_in_place=None,
+                   first_attempt_clicked=True, redo_at_end=None):
     """Expand the condition table into the expected in-order bout sequence.
 
     Each rep of a trial has `walkers_per_rep` movement bouts (both
@@ -1096,7 +1096,8 @@ def expected_bouts(processed_trialtable, reps=2, walkers_per_rep=2,
 
     Redone-trial scheduling (accepts `(trial, rep)` tuples or `1..2*N` ints via
     `parse_trial_specs`):
-      - `redo_at_end`: trials redone at the end of the session. When
+      - `redone_at_end`: trials redone at the end of the session (alias
+        `redo_at_end` also accepted for backward compatibility). When
         `first_attempt_clicked=True` (default), the original positions stay in
         place marked `_discard_redo=True` (to absorb the botched first-attempt
         snips) and the real entries (`_discard_redo=False`, preserving relative
@@ -1106,17 +1107,21 @@ def expected_bouts(processed_trialtable, reps=2, walkers_per_rep=2,
         Contiguous runs in the base schedule are grouped as a block (emitting
         the whole bad block with `_discard_redo=True` immediately followed by
         the whole good block with `_discard_redo=False`).
-    The internal `_discard_redo` column is included only when `redo_at_end` or
+    The internal `_discard_redo` column is included only when `redone_at_end` or
     `redone_in_place` is non-empty.
     """
+    if redo_at_end is not None:
+        if redone_at_end is not None:
+            raise ValueError('pass either redone_at_end or redo_at_end, not both')
+        redone_at_end = redo_at_end
     n_trials = len(processed_trialtable)
-    end_pairs = parse_trial_specs(redo_at_end, n_trials=n_trials)
+    end_pairs = parse_trial_specs(redone_at_end, n_trials=n_trials)
     inplace_pairs = parse_trial_specs(redone_in_place, n_trials=n_trials)
     end_set, inplace_set = set(end_pairs), set(inplace_pairs)
     overlap = end_set & inplace_set
     if overlap:
         raise ValueError(
-            f'trial(s) cannot appear in both redo_at_end and redone_in_place: '
+            f'trial(s) cannot appear in both redone_at_end and redone_in_place: '
             f'{sorted(overlap)}')
     has_redo = bool(end_set or inplace_set)
 
@@ -1539,8 +1544,9 @@ def align_snips_to_trial_table(feet, snips, processed_trialtable, pad_seconds=1.
                       reps=2, walkers_per_rep=2, order='rep_major',
                       gap_penalty=0.55, measured=None, inferred=None,
                       time_weight=0.6, spacing=None, first_walker=None,
-                      inferred_penalty=0.15, redo_at_end=None,
-                      redone_in_place=None, first_attempt_clicked=True):
+                      inferred_penalty=0.15, redone_at_end=None,
+                      redone_in_place=None, first_attempt_clicked=True,
+                      redo_at_end=None):
     """Compare event-scored snips against the condition table's distances.
 
     `feet` is the label-keyed dict of both subjects' foot recordings from
@@ -1565,7 +1571,7 @@ def align_snips_to_trial_table(feet, snips, processed_trialtable, pad_seconds=1.
     `align_max_m` if neither foot column exists in `measured`) so another
     person's walk-back or single-foot standing drift cannot hijack that bout.
 
-    `redo_at_end`, `redone_in_place`, `first_attempt_clicked`: forwarded to
+    `redone_at_end`, `redone_in_place`, `first_attempt_clicked`: forwarded to
     `expected_bouts()`. Any matched `_discard_redo=True` rows (absorbed
     botched first attempts) are separated into `res['discarded_redo']`, while
     `res['aligned']`, `res['expected']`, and `res['missed']` keep only the real
@@ -1591,9 +1597,10 @@ def align_snips_to_trial_table(feet, snips, processed_trialtable, pad_seconds=1.
         spacing = {'within_trial_s': 13.0, 'between_trial_s': 40.0}
     expected = expected_bouts(processed_trialtable, reps=reps,
                               walkers_per_rep=walkers_per_rep, order=order,
-                              redo_at_end=redo_at_end,
+                              redone_at_end=redone_at_end,
                               redone_in_place=redone_in_place,
-                              first_attempt_clicked=first_attempt_clicked)
+                              first_attempt_clicked=first_attempt_clicked,
+                              redo_at_end=redo_at_end)
     # same_trial[j]: does expected row j continue the previous row's trial-rep?
     has_discard = '_discard_redo' in expected.columns
     if has_discard:
