@@ -140,7 +140,7 @@ STILL_RAD_S = 0.35
 STOP_HOLD_S = 0.25
 STOP_SEARCH_S = 1.5
 STOP_EXTEND_STEP_S = 1.0
-STOP_EXTEND_MAX_S = 3.0
+STOP_EXTEND_MAX_S = 5.0
 
 # Fix A (2026-10-03, Hallee's review: 22 walk-back bouts): an AUTOMATIC bout
 # whose gait reverses direction (>= WALKBACK_MIN_BACK_STEPS footfalls stepping
@@ -170,6 +170,13 @@ CHAIN_MAX_S = 3.0
 # after the hand-off. For an AUTOMATIC bout the gait ends at the last swing
 # of the unbroken chain (gaps <= CHAIN_GAP_S) that starts at the gait start.
 END_CHAIN = True
+
+# Forward swing chaining (early Stop press): if stop_after() sees a real stop
+# up to STOP_SEARCH_S ahead while committed swings still continue within
+# CHAIN_GAP_S of the snugged end with NO >= STOP_HOLD_S both-feet-still pause
+# in between, keep extending the window so those mid-walk steps are not
+# abandoned. Stops immediately across a genuine hand-off pause.
+CHAIN_FORWARD = True
 
 # The top plot also shows the NEIGHBOURING trials, so you can see which walk
 # you are looking at: NEIGHBOR_S seconds either side of the shown bouts. In
@@ -303,6 +310,43 @@ def stop_after(feet, subject, end_abs, period):
     return bool(run[:int(round(STOP_SEARCH_S / period)) + 1].any())
 
 
+def _continues_walking_after(feet, subject, eL, eR, snip, end_abs, period):
+    """Does committed walking continue right after `end_abs` without a pause?
+
+    Looks ahead in the already-computed lookahead velocities `eL`/`eR` for the
+    earliest committed swing (>= DEFAULT_START_FOOTSPEED_HIGH, either foot)
+    within CHAIN_GAP_S after `end_abs`. Returns False if no such swing starts
+    within CHAIN_GAP_S, or if both feet already hold raw-still
+    (|gyro| < STILL_RAD_S) for >= STOP_HOLD_S somewhere inside
+    [end_abs, next_abs] (a genuine hand-off pause before a turn/return step).
+    """
+    end_rel = int(end_abs) - int(snip)
+    lo = max(0, end_rel + 1)
+    n_vm = min(len(eL.Vm), len(eR.Vm))
+    hi_idx = min(n_vm, end_rel + int(round(CHAIN_GAP_S / period)) + 1)
+    if lo >= hi_idx:
+        return False
+    from stride_imu.inertial import DEFAULT_START_FOOTSPEED_HIGH as hi
+    fast = (eL.Vm[lo:hi_idx] >= hi) | (eR.Vm[lo:hi_idx] >= hi)
+    hits = np.flatnonzero(fast)
+    if not hits.size:
+        return False
+    next_abs = int(snip) + lo + int(hits[0])
+    hold = int(round(STOP_HOLD_S / period))
+    a = int(end_abs)
+    n_rec = min(len(feet[(subject, s)].Wb) for s in ('left', 'right'))
+    b = min(n_rec, next_abs + 1)
+    if hold > 0 and b - a >= hold:
+        still = np.ones(b - a, bool)
+        for side in ('left', 'right'):
+            still &= (np.linalg.norm(feet[(subject, side)].Wb[a:b], axis=1)
+                      / period) < STILL_RAD_S
+        if (np.convolve(still.astype(int), np.ones(hold, int), 'valid')
+                == hold).any():
+            return False
+    return True
+
+
 def _onset_and_snip(feet, subject, i0, i1, period, gravity_seconds):
     """Walk onset + standing lead-in for a search window starting at i0.
 
@@ -371,9 +415,12 @@ def find_straight_gait_window(feet, subject, i0, i1, period, manual=False,
       5. Fix A, WALKBACK_CUT: reversals rejected - an automatic bout that
          walks back after the turn ends at the turn, no extension (manual:
          flagged only);
-      6. stop check: an automatic window with no true stop after the end is
-         extended STOP_EXTEND_STEP_S at a time up to STOP_EXTEND_MAX_S; if no
-         stop is found the original window is kept, flagged.
+      6. stop check: an automatic window with no true stop after the end (or,
+         with CHAIN_FORWARD, where committed swings continue without a
+         STOP_HOLD_S pause past the end even though a stop lies within
+         STOP_SEARCH_S) is extended STOP_EXTEND_STEP_S at a time up to
+         STOP_EXTEND_MAX_S; if no stop is found the original window is kept,
+         flagged.
     Manual windows are never extended or cut, only flagged; resnug=True
     (default) treats a manual window like button presses (steps 3-4 apply).
 
@@ -407,7 +454,7 @@ def find_straight_gait_window(feet, subject, i0, i1, period, manual=False,
             g, _ = imu.snug_start(L, R, period=period)
             start, start_from = ((snip + g, 'snug') if g is not None
                                  else (onset, 'onset'))
-        end, end_foot = stop - 1, None
+        end, end_foot, continues = stop - 1, None, False
         if snug_end_on:
             ext_stop = min(n_rec, stop + lookahead)
             eL, eR = ((L, R) if ext_stop <= stop else
@@ -421,9 +468,13 @@ def find_straight_gait_window(feet, subject, i0, i1, period, manual=False,
                          if END_CHAIN and automatic else None))
             if e is not None and snip + 2 <= snip + e + 1 < stop:
                 end = snip + e
+            if CHAIN_FORWARD and automatic:
+                continues = _continues_walking_after(
+                    feet, subject, eL, eR, snip, end, period)
         return {'snip': snip, 'onset': onset, 'start': start, 'end': end,
                 'start_from': start_from, 'end_foot': end_foot,
                 'stop_found': stop_after(feet, subject, end, period),
+                'continues_after': continues,
                 'end_extended_s': (stop - i1) * period, 'stop_searched_s': 0.0,
                 'walkback_cut': False, 'walkback_steps': 0, 'chain_back_s': 0.0,
                 '_infos': (L, R)}
@@ -451,6 +502,7 @@ def find_straight_gait_window(feet, subject, i0, i1, period, manual=False,
 
     def done(w):
         w.pop('_infos', None)
+        w.pop('continues_after', None)
         return w
 
     # 2. Fix B: the walker may already be stepping before the search window
@@ -469,7 +521,7 @@ def find_straight_gait_window(feet, subject, i0, i1, period, manual=False,
     step = int(round(STOP_EXTEND_STEP_S / period))
     n_steps = (int(round(STOP_EXTEND_MAX_S / STOP_EXTEND_STEP_S))
                if may_extend else 0)
-    first = None
+    first, last_stop_w = None, None
     for k in range(n_steps + 1):
         stop = min(n_rec, i1 + k * step)
         w = decide(stop, search_from)
@@ -486,9 +538,13 @@ def find_straight_gait_window(feet, subject, i0, i1, period, manual=False,
             if not automatic and hit:           # manual: flag only, never cut
                 w['walkback_steps'] = back
         if w['stop_found']:
-            return done(w)
+            last_stop_w = w
+            if not w['continues_after']:
+                return done(w)
         if stop >= n_rec:
             break
+    if last_stop_w is not None:
+        return done(last_stop_w)
     # no stop even when extended: keep the ORIGINAL window, flagged
     # (searching further would only reach the next movement)
     first.update(end_extended_s=0.0,
