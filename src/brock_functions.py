@@ -728,7 +728,9 @@ def automatically_score_movements_from_events(events, bounding_window_s=30.0,
                                               min_bout_s=1.5, data=None,
                                               infer_stops=False,
                                               quiet_seconds=0.75,
-                                              infer_min_bout_s=2.0):
+                                              infer_min_bout_s=2.0,
+                                              exclude_windows=None,
+                                              exclude_units='s'):
     """Pair Start/Stop button presses into scored movement bouts.
 
     Walks the annotation stream in time order holding at most one pending
@@ -746,15 +748,37 @@ def automatically_score_movements_from_events(events, bounding_window_s=30.0,
     inferred bout cannot swallow the following one. Starts with no settle
     before that limit stay unpaired.
 
+    exclude_windows: optional iterable of `(t_start, t_stop)` ranges whose
+    Start/Stop events are dropped before pairing (e.g. practice or botched
+    stretches read off the omnibus timeline). `exclude_units` selects `'s'`
+    (seconds, default) or `'min'` (minutes, matching the omnibus x-axis).
+
     Returns (snips, report):
       snips  - (n, 2) float array of [start_s, stop_s] per accepted bout
       report - dict of anomaly times: 'restarts' (superseded Starts still
                dropped), 'expired_starts' (no Stop within the window),
-               'orphan_stops', 'short' (row indices into snips), and
-               'inferred' (bool per snip row: was the Stop inferred?)
+               'orphan_stops', 'short' (row indices into snips),
+               'inferred' (bool per snip row: was the Stop inferred?), and
+               'n_excluded_events' (events dropped by `exclude_windows`)
     """
+    if exclude_units not in ('s', 'min'):
+        raise ValueError("exclude_units must be 's' or 'min'")
     order = np.argsort(events['time_s'])
     t, lab = events['time_s'][order], events['label'][order]
+    n_excluded = 0
+    if exclude_windows is not None:
+        scale = 60.0 if exclude_units == 'min' else 1.0
+        keep = np.ones(len(t), dtype=bool)
+        for win in exclude_windows:
+            if len(win) != 2:
+                raise ValueError(
+                    f'exclude window must be (start, stop), got {win!r}')
+            lo, hi = float(win[0]) * scale, float(win[1]) * scale
+            if not (np.isfinite(lo) and np.isfinite(hi)) or lo > hi:
+                raise ValueError(f'invalid exclude window {win!r}')
+            keep &= ~((t >= lo) & (t <= hi))
+        n_excluded = int((~keep).sum())
+        t, lab = t[keep], lab[keep]
     snips, inferred, restarts, expired, orphans = [], [], [], [], []
     pending = None
 
@@ -806,6 +830,7 @@ def automatically_score_movements_from_events(events, bounding_window_s=30.0,
               'orphan_stops': np.array(orphans),
               'short': np.where(durations < min_bout_s)[0],
               'inferred': inferred, 'n_inferred': int(inferred.sum()),
+              'n_excluded_events': int(n_excluded),
               'n_start': int(np.sum(lab == 'Start')),
               'n_stop': int(np.sum(lab == 'Stop')), 'n_snips': len(snips)}
     return snips, report
@@ -1006,8 +1031,60 @@ def snip_distances(data, snips, pad_seconds=1.0, inferred=None):
     return pd.DataFrame(rows)
 
 
+def parse_trial_specs(specs, n_trials=48):
+    """Parse mixed `(trial, rep)` tuples and/or `1..2*n_trials` overall trial
+    numbers into a deduplicated, order-preserving list of `(trial, rep)` pairs.
+
+    Accepts:
+      - `None` or an empty iterable -> `[]`
+      - `(trial, rep)` pairs with `1 <= trial <= n_trials` and `rep in (1, 2)`
+      - overall 1-based integers `1..2*n_trials` (as in SubInfo2.xlsx Column E:
+        e.g. `49..53` -> `(1, 2)..(5, 2)` for `n_trials=48`)
+    """
+    if isinstance(n_trials, bool) or not isinstance(n_trials, (int, np.integer)) or int(n_trials) < 1:
+        raise ValueError(f'n_trials must be a positive integer, got {n_trials!r}')
+    n_trials = int(n_trials)
+    if specs is None:
+        return []
+    if isinstance(specs, (str, bytes)):
+        raise ValueError(f'specs must be an iterable of trial specs, got {specs!r}')
+    try:
+        items = list(specs)
+    except TypeError:
+        raise ValueError(f'specs must be an iterable of trial specs, got {specs!r}')
+
+    def _is_int(x):
+        return isinstance(x, (int, np.integer)) and not isinstance(x, bool)
+
+    out, seen = [], set()
+    for item in items:
+        if _is_int(item):
+            n = int(item)
+            if not (1 <= n <= 2 * n_trials):
+                raise ValueError(
+                    f'overall trial number must be in 1..{2 * n_trials}, got {n}')
+            pair = (((n - 1) % n_trials) + 1, (n - 1) // n_trials + 1)
+        elif isinstance(item, (tuple, list)) and len(item) == 2:
+            tr, rp = item
+            if not (_is_int(tr) and _is_int(rp)):
+                raise ValueError(f'invalid (trial, rep) spec: {item!r}')
+            tr, rp = int(tr), int(rp)
+            if not (1 <= tr <= n_trials) or rp not in (1, 2):
+                raise ValueError(
+                    f'(trial, rep) out of range (1..{n_trials}, 1..2): {item!r}')
+            pair = (tr, rp)
+        else:
+            raise ValueError(
+                f'trial spec must be (trial, rep) or int 1..{2 * n_trials}, got {item!r}')
+        if pair not in seen:
+            seen.add(pair)
+            out.append(pair)
+    return out
+
+
 def expected_bouts(processed_trialtable, reps=2, walkers_per_rep=2,
-                   order='rep_major'):
+                   order='rep_major', redo_at_end=None, redone_in_place=None,
+                   first_attempt_clicked=True):
     """Expand the condition table into the expected in-order bout sequence.
 
     Each rep of a trial has `walkers_per_rep` movement bouts (both
@@ -1016,43 +1093,112 @@ def expected_bouts(processed_trialtable, reps=2, walkers_per_rep=2,
     table is run once (rep 1), then again (rep 2). 'trial_major': both reps of
     a trial happen back-to-back. Returns a DataFrame with
     trial/rep/bout/distance_m plus the rep's status note.
+
+    Redone-trial scheduling (accepts `(trial, rep)` tuples or `1..2*N` ints via
+    `parse_trial_specs`):
+      - `redo_at_end`: trials redone at the end of the session. When
+        `first_attempt_clicked=True` (default), the original positions stay in
+        place marked `_discard_redo=True` (to absorb the botched first-attempt
+        snips) and the real entries (`_discard_redo=False`, preserving relative
+        order) are appended at the end. When `first_attempt_clicked=False`, the
+        originals are removed and appended at the end (`_discard_redo=False`).
+      - `redone_in_place`: trials redone immediately after a botched attempt.
+        Contiguous runs in the base schedule are grouped as a block (emitting
+        the whole bad block with `_discard_redo=True` immediately followed by
+        the whole good block with `_discard_redo=False`).
+    The internal `_discard_redo` column is included only when `redo_at_end` or
+    `redone_in_place` is non-empty.
     """
-    rows = []
+    n_trials = len(processed_trialtable)
+    end_pairs = parse_trial_specs(redo_at_end, n_trials=n_trials)
+    inplace_pairs = parse_trial_specs(redone_in_place, n_trials=n_trials)
+    end_set, inplace_set = set(end_pairs), set(inplace_pairs)
+    overlap = end_set & inplace_set
+    if overlap:
+        raise ValueError(
+            f'trial(s) cannot appear in both redo_at_end and redone_in_place: '
+            f'{sorted(overlap)}')
+    has_redo = bool(end_set or inplace_set)
+
     rep_trial = [(rep, i) for rep in range(1, reps + 1)
-                 for i in range(len(processed_trialtable))]
+                 for i in range(n_trials)]
     if order == 'trial_major':
         rep_trial.sort(key=lambda rt: (rt[1], rt[0]))
-    for rep, i in rep_trial:
+
+    if has_redo:
+        def _tr_key(rep, i):
+            return (int(processed_trialtable.iloc[i]['trial']), rep)
+
+        schedule = []
+        tail = []
+        k = 0
+        while k < len(rep_trial):
+            rep, i = rep_trial[k]
+            key = _tr_key(rep, i)
+            if key in inplace_set:
+                run = []
+                while k < len(rep_trial) and _tr_key(*rep_trial[k]) in inplace_set:
+                    run.append(rep_trial[k])
+                    k += 1
+                for r_rep, r_i in run:
+                    schedule.append((r_rep, r_i, True))
+                for r_rep, r_i in run:
+                    schedule.append((r_rep, r_i, False))
+            elif key in end_set:
+                if first_attempt_clicked:
+                    schedule.append((rep, i, True))
+                tail.append((rep, i, False))
+                k += 1
+            else:
+                schedule.append((rep, i, False))
+                k += 1
+        schedule.extend(tail)
+    else:
+        schedule = [(rep, i, False) for rep, i in rep_trial]
+
+    rows = []
+    for rep, i, discard in schedule:
         tr = processed_trialtable.iloc[i]
         raw_pose = tr['pose'] if 'pose' in tr.index else ''
         pose = '' if pd.isna(raw_pose) else str(raw_pose).strip().lower()
         for bout in range(1, walkers_per_rep + 1):
-            rows.append({'trial': int(tr['trial']), 'rep': rep, 'bout': bout,
-                         'distance_m': float(tr['distance_m']),
-                         'package': tr['package'],
-                         'package_code': tr['package_code'],
-                         'pose': pose,
-                         'status': tr[f'rep{rep}_status']})
+            row = {'trial': int(tr['trial']), 'rep': rep, 'bout': bout,
+                   'distance_m': float(tr['distance_m']),
+                   'package': tr['package'],
+                   'package_code': tr['package_code'],
+                   'pose': pose,
+                   'status': tr[f'rep{rep}_status']}
+            if has_redo:
+                row['_discard_redo'] = bool(discard)
+            rows.append(row)
     return pd.DataFrame(rows)
 
 
 def align_snips_to_expected(measured, expected, gap_penalty=0.55, times=None,
-                            same_trial=None, spacing=None, time_weight=0.6):
+                            same_trial=None, spacing=None, time_weight=0.6,
+                            inferred=None, inferred_penalty=0.15):
     """Needleman-Wunsch alignment of measured snip distances to the expected
     bout-distance sequence.
 
+    `measured` may be either 1-D `(n,)` (one distance per snip) or 2-D `(n, m)`
+    (per-(snip, expected_bout) distance matrix, e.g. protocol-walker distances).
+
     Match cost = |measured - expected| / max(measured, expected) (0 = perfect);
     skipping either an expected bout (missed / not captured by button presses)
-    or a measured snip (extra press pair) costs `gap_penalty`.
+    or a measured snip (extra press pair) costs `gap_penalty`. When `inferred`
+    (bool array of length `n`) is given, matching onto an inferred snip adds
+    `inferred_penalty` so real clicked Start+Stop pairs beat inferred stray
+    Starts when distances are similar.
 
     **Time consistency.** Distance alone lets the alignment place the two bouts
     of one trial minutes apart, orphaning the real walks in between — the two
     walkers of a rep actually go ~13 s apart and trials ~40 s apart. When
     `times` (snip start times, seconds) and `same_trial` (per expected row: is
     it the same trial-rep as the previous row?) are given, a diagonal step also
-    pays for the mismatch between the observed inter-snip gap and the gap that
-    the expected pair implies, weighted by `time_weight`. Set time_weight=0 for
-    the old distance-only behaviour.
+    pays for the mismatch between the observed inter-snip gap (measured from
+    the most recently MATCHED snip along the DP path, not simply `i - 2`) and
+    the gap that the expected pair implies, weighted by `time_weight`. Set
+    time_weight=0 for the old distance-only behaviour.
 
     Returns (matches, missed_idx, extra_idx): matches is a list of
     (snip_i, expected_j) pairs; missed_idx indexes expected rows with no snip;
@@ -1060,7 +1206,23 @@ def align_snips_to_expected(measured, expected, gap_penalty=0.55, times=None,
     """
     obs = np.asarray(measured, float)
     exp = np.asarray(expected, float)
-    n, m = len(obs), len(exp)
+    if obs.ndim == 1:
+        n, m = len(obs), len(exp)
+        obs_2d = False
+    elif obs.ndim == 2:
+        n, m = obs.shape
+        if m != len(exp):
+            raise ValueError(
+                f'2-D measured shape {obs.shape} does not match expected length {len(exp)}')
+        obs_2d = True
+    else:
+        raise ValueError(f'measured must be 1-D or 2-D, got {obs.ndim}-D')
+
+    inf_arr = np.asarray(inferred, bool) if inferred is not None else None
+    if inf_arr is not None and len(inf_arr) != n:
+        raise ValueError(
+            f'inferred length {len(inf_arr)} does not match measured length {n}')
+
     use_time = (times is not None and same_trial is not None and time_weight > 0)
     if use_time:
         times = np.asarray(times, float)
@@ -1072,19 +1234,20 @@ def align_snips_to_expected(measured, expected, gap_penalty=0.55, times=None,
             return gap_penalty * 0.9   # unmeasurable snip: near-neutral match
         return abs(o - e) / max(o, e, 0.5)
 
-    def tcost(i, j):
+    def tcost(i, j, prev):
         """Penalty for the time step into a diagonal match at (i, j), 1-based.
 
         Charged ONLY when expected rows j-2 and j-1 are the two bouts of the
         same trial-rep: those walkers go one after the other (~13 s), so a match
         implying minutes between them is the specific pathology worth
-        forbidding. Between-trial gaps are left free — the session's real
-        transitions vary widely (breaks, resets) and penalising them makes the
-        alignment drop good matches rather than fix bad ones.
+        forbidding. `prev` is the 0-based index of the most recently matched
+        snip along the optimal path reaching `(i - 1, j - 1)`, so skipping a
+        real bout snip to jump onto a later return walk pays the full gap from
+        bout 1 rather than the short gap from the skipped snip.
         """
-        if not use_time or i < 2 or j < 2 or not same_trial[j - 1]:
+        if not use_time or j < 2 or not same_trial[j - 1] or prev < 0:
             return 0.0
-        dt = times[i - 1] - times[i - 2]
+        dt = times[i - 1] - times[prev]
         want = spacing['within_trial_s']
         if dt <= want:
             return 0.0
@@ -1095,18 +1258,34 @@ def align_snips_to_expected(measured, expected, gap_penalty=0.55, times=None,
     D[:, 0] = np.arange(n + 1) * gap_penalty
     D[0, :] = np.arange(m + 1) * gap_penalty
     diag = np.zeros((n + 1, m + 1))
+    last_snip = np.full((n + 1, m + 1), -1, dtype=int)
     for i in range(1, n + 1):
+        inf_pen = (inferred_penalty
+                   if (inf_arr is not None and inf_arr[i - 1]) else 0.0)
         for j in range(1, m + 1):
-            diag[i, j] = dcost(obs[i-1], exp[j-1]) + time_weight * tcost(i, j)
-            D[i, j] = min(D[i-1, j-1] + diag[i, j],
-                          D[i-1, j] + gap_penalty,
-                          D[i, j-1] + gap_penalty)
+            o = obs[i - 1, j - 1] if obs_2d else obs[i - 1]
+            prev = last_snip[i - 1, j - 1]
+            diag[i, j] = (dcost(o, exp[j - 1])
+                          + time_weight * tcost(i, j, prev)
+                          + inf_pen)
+            c_diag = D[i - 1, j - 1] + diag[i, j]
+            c_up = D[i - 1, j] + gap_penalty
+            c_left = D[i, j - 1] + gap_penalty
+            if c_diag <= c_up and c_diag <= c_left:
+                D[i, j] = c_diag
+                last_snip[i, j] = i - 1
+            elif c_up <= c_left:
+                D[i, j] = c_up
+                last_snip[i, j] = last_snip[i - 1, j]
+            else:
+                D[i, j] = c_left
+                last_snip[i, j] = last_snip[i, j - 1]
     matches, missed, extra = [], [], []
     i, j = n, m
     while i > 0 or j > 0:
-        if i > 0 and j > 0 and np.isclose(D[i, j], D[i-1, j-1] + diag[i, j]):
+        if i > 0 and j > 0 and np.isclose(D[i, j], D[i - 1, j - 1] + diag[i, j]):
             matches.append((i - 1, j - 1)); i, j = i - 1, j - 1
-        elif i > 0 and np.isclose(D[i, j], D[i-1, j] + gap_penalty):
+        elif i > 0 and np.isclose(D[i, j], D[i - 1, j] + gap_penalty):
             extra.append(i - 1); i -= 1
         else:
             missed.append(j - 1); j -= 1
@@ -1225,6 +1404,8 @@ def estimate_reaction_s(feet, aligned, pre_s=2.0, post_s=6.0):
     `feet` is the label-keyed recordings dict from load_available_feet();
     `aligned` the per-bout table (uses start_s and walker).
     """
+    if not feet:
+        return np.full(len(aligned), np.nan)
     period = next(iter(feet.values())).period
     out = np.full(len(aligned), np.nan)
     for k, (_, row) in enumerate(aligned.iterrows()):
@@ -1318,7 +1499,9 @@ def flag_jumped_gun(feet, aligned, reaction_s=None):
 def align_snips_to_trial_table(feet, snips, processed_trialtable, pad_seconds=1.0,
                       reps=2, walkers_per_rep=2, order='rep_major',
                       gap_penalty=0.55, measured=None, inferred=None,
-                      time_weight=0.6, spacing=None):
+                      time_weight=0.6, spacing=None, first_walker=None,
+                      inferred_penalty=0.15, redo_at_end=None,
+                      redone_in_place=None, first_attempt_clicked=True):
     """Compare event-scored snips against the condition table's distances.
 
     `feet` is the label-keyed dict of both subjects' foot recordings from
@@ -1337,6 +1520,19 @@ def align_snips_to_trial_table(feet, snips, processed_trialtable, pad_seconds=1.
     two bouts of one trial minutes apart and orphan the real walks between
     them. time_weight=0 restores the old behaviour.
 
+    `first_walker`: optional `'a'` or `'b'`. When given, each expected bout is
+    scored against the protocol-scheduled walker's farther-moving foot distance
+    (`max(dist_left_foot_<p>, dist_right_foot_<p>)`, falling back to
+    `align_max_m` if neither foot column exists in `measured`) so another
+    person's walk-back cannot hijack that bout.
+
+    `redo_at_end`, `redone_in_place`, `first_attempt_clicked`: forwarded to
+    `expected_bouts()`. Any matched `_discard_redo=True` rows (absorbed
+    botched first attempts) are separated into `res['discarded_redo']`, while
+    `res['aligned']`, `res['expected']`, and `res['missed']` keep only the real
+    bouts sorted back to canonical order (`['rep', 'trial', 'bout']` for
+    `rep_major`, `['trial', 'rep', 'bout']` for `trial_major`).
+
     Returns a dict:
       'measured' - per-snip DataFrame (times, per-foot + best distance, walker)
       'expected' - expected bout DataFrame (trial/rep/bout/distance_m/status)
@@ -1344,41 +1540,100 @@ def align_snips_to_trial_table(feet, snips, processed_trialtable, pad_seconds=1.
                    plus align_error_m
       'missed'   - the aligned rows with no matching snip
       'extra'    - measured rows matching no expected bout
+      'discarded_redo' - (present when redo options are used) matched bad-attempt
+                   rows absorbed during alignment
     """
+    if first_walker is not None and first_walker not in ('a', 'b'):
+        raise ValueError("first_walker must be 'a', 'b', or None")
     if measured is None:
         measured = snip_distances(feet, snips, pad_seconds=pad_seconds,
                                   inferred=inferred)
     if spacing is None:
         spacing = {'within_trial_s': 13.0, 'between_trial_s': 40.0}
     expected = expected_bouts(processed_trialtable, reps=reps,
-                              walkers_per_rep=walkers_per_rep, order=order)
+                              walkers_per_rep=walkers_per_rep, order=order,
+                              redo_at_end=redo_at_end,
+                              redone_in_place=redone_in_place,
+                              first_attempt_clicked=first_attempt_clicked)
     # same_trial[j]: does expected row j continue the previous row's trial-rep?
-    key = list(zip(expected['trial'], expected['rep']))
+    has_discard = '_discard_redo' in expected.columns
+    if has_discard:
+        key = list(zip(expected['trial'], expected['rep'],
+                       expected['_discard_redo']))
+    else:
+        key = list(zip(expected['trial'], expected['rep']))
     same_trial = np.array([False] + [key[j] == key[j-1] for j in range(1, len(key))])
+
+    if first_walker in ('a', 'b'):
+        other = {'a': 'b', 'b': 'a'}[first_walker]
+        person_dist = {}
+        fallback = measured['align_max_m'].to_numpy(float)
+        for p in ('a', 'b'):
+            cols = [f'dist_{side}_foot_{p}' for side in ('left', 'right')
+                    if f'dist_{side}_foot_{p}' in measured.columns]
+            if cols and len(measured):
+                vals = measured[cols].to_numpy(float)
+                all_nan = np.all(np.isnan(vals), axis=1)
+                safe = np.where(all_nan[:, None], 0.0, vals)
+                person_dist[p] = np.where(all_nan, np.nan, np.nanmax(safe, axis=1))
+            else:
+                person_dist[p] = fallback
+        obs_scores = np.empty((len(measured), len(expected)), float)
+        for j, (rp, bt) in enumerate(zip(expected['rep'], expected['bout'])):
+            p = first_walker if (rp == 1) == (bt == 1) else other
+            obs_scores[:, j] = person_dist[p]
+    else:
+        obs_scores = measured['align_max_m']
+
+    inf_arg = (measured['inferred'] if 'inferred' in measured.columns
+               else inferred)
     matches, missed_idx, extra_idx = align_snips_to_expected(
-        measured['align_max_m'], expected['distance_m'], gap_penalty=gap_penalty,
+        obs_scores, expected['distance_m'], gap_penalty=gap_penalty,
         times=measured['start_s'], same_trial=same_trial, spacing=spacing,
-        time_weight=time_weight)
+        time_weight=time_weight, inferred=inf_arg,
+        inferred_penalty=inferred_penalty)
 
     aligned = expected.copy()
     for col in ('snip', 'start_s', 'stop_s', 'duration_s', 'align_max_m'):
         aligned[col] = np.nan
     aligned['walker'] = ''
     aligned['inferred'] = False
+    inf_bool = np.asarray(inf_arg, bool) if inf_arg is not None else None
     for si, ej in matches:
         aligned.loc[ej, ['snip', 'start_s', 'stop_s', 'duration_s']] = (
             si, *measured.loc[si, ['start_s', 'stop_s', 'duration_s']])
         aligned.loc[ej, 'align_max_m'] = measured.loc[si, 'align_max_m']
         aligned.loc[ej, 'walker'] = measured.loc[si, 'walker']
-        if 'inferred' in measured.columns:
-            aligned.loc[ej, 'inferred'] = bool(measured.loc[si, 'inferred'])
+        if inf_bool is not None:
+            aligned.loc[ej, 'inferred'] = bool(inf_bool[si])
     aligned['align_error_m'] = aligned['align_max_m'] - aligned['distance_m']
+
+    discarded_redo = None
+    if has_discard:
+        is_discard = aligned['_discard_redo'].astype(bool)
+        discarded_redo = (aligned[is_discard & aligned['snip'].notna()]
+                          .drop(columns=['_discard_redo'])
+                          .reset_index(drop=True))
+        sort_cols = (['trial', 'rep', 'bout'] if order == 'trial_major'
+                     else ['rep', 'trial', 'bout'])
+        aligned = (aligned[~is_discard]
+                   .drop(columns=['_discard_redo'])
+                   .sort_values(sort_cols, kind='mergesort')
+                   .reset_index(drop=True))
+        expected = (expected[~expected['_discard_redo'].astype(bool)]
+                    .drop(columns=['_discard_redo'])
+                    .sort_values(sort_cols, kind='mergesort')
+                    .reset_index(drop=True))
+
     aligned['reaction_s'] = estimate_reaction_s(feet, aligned)
     aligned['jumped_gun'] = flag_jumped_gun(feet, aligned,
                                             reaction_s=aligned['reaction_s'])
-    return {'measured': measured, 'expected': expected, 'aligned': aligned,
-            'missed': aligned.iloc[missed_idx],
-            'extra': measured.iloc[extra_idx]}
+    res = {'measured': measured, 'expected': expected, 'aligned': aligned,
+           'missed': aligned[aligned['snip'].isna()],
+           'extra': measured.iloc[extra_idx]}
+    if discarded_redo is not None:
+        res['discarded_redo'] = discarded_redo
+    return res
 
 
 def assign_walkers_by_protocol(feet, result, first_walker='a',
@@ -1482,6 +1737,153 @@ def feet_pairs_from_labels(data):
     return out
 
 
+def _tilt_comp_mag_az(rec, j0, j1, period):
+    """Tilt-compensated magnetometer azimuth (degrees) over stationary stance
+    samples in `[j0, j1)` of `rec`.
+
+    Uses `imu.inertial.acc_tilt` to level `rec.Mb` during low-motion samples
+    (`Wm < 30 deg/s` and `|‖A‖ - g| < 1 m/s^2`, falling back to `60 deg/s` /
+    `2 m/s^2`), rotates `Ms` by `R_y(theta) @ R_x(phi)` (exact match to
+    `qua2rot(eul2qua([phi, theta, 0]))`), and returns the circular mean azimuth
+    `atan2(mean(sin(az)), mean(cos(az)))` in degrees. Returns `np.nan` if
+    `rec.Mb is None` or fewer than 3 valid stationary samples are available.
+    """
+    if rec is None:
+        return np.nan
+    Mb = getattr(rec, 'Mb', None)
+    Wb = getattr(rec, 'Wb', None)
+    Ab = getattr(rec, 'Ab', None)
+    if Mb is None or Wb is None or Ab is None:
+        return np.nan
+    j0 = max(0, int(j0))
+    j1 = min(len(Wb), len(Ab), len(Mb), int(j1))
+    if j1 - j0 < 3:
+        return np.nan
+    W = np.asarray(Wb[j0:j1], float)
+    A = np.asarray(Ab[j0:j1], float)
+    M = np.asarray(Mb[j0:j1], float)
+    finite = (np.all(np.isfinite(W), axis=1)
+              & np.all(np.isfinite(A), axis=1)
+              & np.all(np.isfinite(M), axis=1))
+    if finite.sum() < 3:
+        return np.nan
+    Wm = np.linalg.norm(W, axis=1) * (180.0 / np.pi) / period
+    Am_dev = np.abs(np.linalg.norm(A, axis=1) - imu.inertial.GRAVITY)
+    mask = finite & (Wm < 30.0) & (Am_dev < 1.0)
+    if mask.sum() < 3:
+        mask = finite & (Wm < 60.0) & (Am_dev < 2.0)
+    if mask.sum() < 3:
+        return np.nan
+    As, Ms = A[mask], M[mask]
+    phi, theta = imu.inertial.acc_tilt(As)
+    ok = np.isfinite(phi) & np.isfinite(theta)
+    if ok.sum() < 3:
+        return np.nan
+    phi, theta, Ms = phi[ok], theta[ok], Ms[ok]
+    cp, sp = np.cos(phi), np.sin(phi)
+    ct, st = np.cos(theta), np.sin(theta)
+    mx, my, mz = Ms[:, 0], Ms[:, 1], Ms[:, 2]
+    Mx = ct * mx + st * (sp * my + cp * mz)
+    My = cp * my - sp * mz
+    nonzero = (Mx != 0.0) | (My != 0.0)
+    if nonzero.sum() < 3:
+        return np.nan
+    az = np.arctan2(My[nonzero], Mx[nonzero])
+    return float(np.degrees(np.arctan2(np.mean(np.sin(az)),
+                                       np.mean(np.cos(az)))))
+
+
+def flag_reversed_headings(feet, aligned, threshold_deg=90.0):
+    """Flag bouts whose tilt-compensated magnetometer heading is reversed
+    relative to the outbound direction of that `(foot, rep)` group.
+
+    Because Rep 1 and Rep 2 walk opposite directions down the hallway, outbound
+    reference azimuths are computed separately per `(foot_label, rep)` group
+    (requiring >= 3 finite bouts, using circular mean plus one refinement pass
+    excluding bouts > 90 deg from the initial mean so a few return captures
+    cannot pull the reference).
+
+    Uses `[gait_start_s, gait_end_s]` when present and finite on a row, else
+    `[start_s, stop_s]`. Returns a copy of `aligned` with:
+      - `heading_dev_deg`: float mean `|ang_diff(az, ref)|` across the walker's
+        available feet (`NaN` if missed, no `Mb`, or < 3 bouts in group)
+      - `heading_reversed`: nullable `'boolean'` Series (`True` when
+        `heading_dev_deg > threshold_deg`, `pd.NA` when `heading_dev_deg` is NaN)
+    """
+    out = aligned.copy()
+    out['heading_dev_deg'] = np.nan
+    out['heading_reversed'] = pd.Series(pd.NA, index=out.index, dtype='boolean')
+    if not feet or out.empty:
+        return out
+
+    def _ang_diff(a, b):
+        return ((a - b + 180.0) % 360.0) - 180.0
+
+    def _circ_mean(angles_deg):
+        rad = np.radians(angles_deg)
+        return float(np.degrees(np.arctan2(np.mean(np.sin(rad)),
+                                           np.mean(np.cos(rad)))))
+
+    has_gait = ('gait_start_s' in out.columns and 'gait_end_s' in out.columns)
+    has_raw = ('start_s' in out.columns and 'stop_s' in out.columns)
+    bout_az = {}
+    group_vals = {}
+    row_meta = {}
+
+    for idx, row in out.iterrows():
+        t0 = t1 = np.nan
+        if has_gait:
+            g0, g1 = row['gait_start_s'], row['gait_end_s']
+            if pd.notna(g0) and pd.notna(g1) and np.isfinite(g0) and np.isfinite(g1) and g1 > g0:
+                t0, t1 = float(g0), float(g1)
+        if not (np.isfinite(t0) and np.isfinite(t1)) and has_raw:
+            s0, s1 = row['start_s'], row['stop_s']
+            if pd.notna(s0) and pd.notna(s1) and np.isfinite(s0) and np.isfinite(s1) and s1 > s0:
+                t0, t1 = float(s0), float(s1)
+        if not (np.isfinite(t0) and np.isfinite(t1)):
+            continue
+        walker = row.get('walker', '')
+        if not (pd.notna(walker) and str(walker).strip()):
+            continue
+        person = str(walker).strip().rsplit('_', 1)[-1].lower()
+        rep = row.get('rep', 1)
+        foot_labels = [f'{side}_foot_{person}' for side in ('left', 'right')
+                       if f'{side}_foot_{person}' in feet]
+        if not foot_labels:
+            continue
+        row_meta[idx] = (rep, foot_labels)
+        for fl in foot_labels:
+            rec = feet[fl]
+            period = getattr(rec, 'period', None)
+            if period is None or not np.isfinite(period) or period <= 0:
+                continue
+            az = _tilt_comp_mag_az(rec, int(t0 / period), int(t1 / period),
+                                   float(period))
+            if np.isfinite(az):
+                bout_az[(idx, fl)] = az
+                group_vals.setdefault((fl, rep), []).append(az)
+
+    refs = {}
+    for gkey, vals in group_vals.items():
+        if len(vals) < 3:
+            continue
+        arr = np.asarray(vals, float)
+        ref0 = _circ_mean(arr)
+        inliers = arr[np.abs(_ang_diff(arr, ref0)) <= 90.0]
+        refs[gkey] = _circ_mean(inliers) if len(inliers) >= 1 else ref0
+
+    for idx, (rep, foot_labels) in row_meta.items():
+        devs = [abs(_ang_diff(bout_az[(idx, fl)], refs[(fl, rep)]))
+                for fl in foot_labels
+                if (idx, fl) in bout_az and (fl, rep) in refs]
+        if devs:
+            dev = float(np.mean(devs))
+            out.loc[idx, 'heading_dev_deg'] = dev
+            out.loc[idx, 'heading_reversed'] = bool(dev > threshold_deg)
+
+    return out
+
+
 def add_gait_timing(feet, aligned, only=None, resnug=True, cache=None):
     """Add gait_start_s / gait_end_s / gait_duration_s from the snugged bouts,
     plus stop_found (a true stop follows the gait end), end_extended_s
@@ -1568,6 +1970,7 @@ def add_gait_timing(feet, aligned, only=None, resnug=True, cache=None):
         out.loc[idx, 'stop_found'] = stop
         out.loc[idx, 'walkback_cut'] = wbc
         out.loc[idx, 'chain_back_s'] = chain
+    out = flag_reversed_headings(feet, out)
     return out
 
 
