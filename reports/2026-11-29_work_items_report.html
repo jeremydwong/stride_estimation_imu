@@ -472,84 +472,129 @@ footer{
           <th>Summary &amp; Jump Link</th>
           <th>Data Ref</th>
           <th>Sheet Effort → Assessed</th>
-          <th>Status / Root Cause</th>
+          <th>Status / How We Addressed It</th>
         </tr>
       </thead>
       <tbody>
         <tr data-tier="high" data-status="done">
           <td><span class="chip high">High</span></td>
           <td class="num">#6</td>
-          <td><span class="tag ok">Done · Batch 1</span> <code>pose</code> carried; SVG suptitles show distance, package &amp; pose</td>
+          <td><a href="#item-6">Label trial SVGs with package size &amp; hand-off pose</a></td>
+          <td class="mono">general</td>
+          <td class="mono">quick → <strong>~20 min</strong></td>
+          <td><span class="tag ok">Done · Batch 1</span> Carried <code>pose</code> into aligned tables; SVG suptitles now show target distance, package size &amp; hand-off pose</td>
         </tr>
         <tr data-tier="high" data-status="done">
           <td><span class="chip high">High</span></td>
           <td class="num">#8</td>
-          <td><span class="tag ok">Done · Batch 1</span> <code>export_step_and_trajectory_tables()</code> writes <code>_steps.csv</code> &amp; <code>_trajectories.csv.gz</code></td>
+          <td><a href="#item-8">Export step velocity &amp; fore-aft displacement trajectories</a></td>
+          <td class="mono">general</td>
+          <td class="mono">quick/med → <strong>~1–2 hr</strong></td>
+          <td><span class="tag ok">Done · Batch 1</span> Added <code>export_step_and_trajectory_tables()</code> writing <code>_steps.csv</code> (with step-0 anchor) &amp; 128 Hz <code>_trajectories.csv.gz</code></td>
         </tr>
         <tr data-tier="medhigh" data-status="done">
           <td><span class="chip medhigh">Med-High</span></td>
           <td class="num">#9</td>
-          <td><span class="tag ok">Done · Batch 3</span> <code>exclude_windows</code>, <code>redone_in_place</code> &amp; <code>redone_at_end</code> (tuples or 1–96)</td>
+          <td><a href="#item-9">Handle redone trials (49–53) without manual scoring 49–96</a></td>
+          <td class="mono">s11_s12 &gt;48</td>
+          <td class="mono">unsure → <strong>~2–3 hr</strong></td>
+          <td><span class="tag ok">Done · Batch 3</span> Added <code>EXCLUDE_TIME_MIN</code>, <code>REDONE_IN_PLACE</code> &amp; <code>REDONE_AT_END</code> (accepts <code>(trial, rep)</code> tuples or 1–96 numbers)</td>
         </tr>
         <tr data-tier="medhigh" data-status="done">
           <td><span class="chip medhigh">Med-High</span></td>
           <td class="num">#15</td>
-          <td><span class="tag ok">Done · Batch 1</span> Added <code>session</code>, <code>imu_person</code> (A/B), <code>participant_id</code> (s07/s08) in CSV &amp; SVGs</td>
+          <td><a href="#item-15">Separate bout order (1/2) from Participant ID (s07/s08) in CSV</a></td>
+          <td class="mono">general</td>
+          <td class="mono">quick/med → <strong>~45 min</strong></td>
+          <td><span class="tag ok">Done · Batch 1</span> Added <code>session</code>, <code>imu_person</code> (A/B) &amp; <code>participant_id</code> (s07/s08) on every row (incl. missed bouts) and SVG titles</td>
         </tr>
         <tr data-tier="med" data-status="done">
           <td><span class="chip med">Med</span></td>
           <td class="num">#10</td>
-          <td><span class="tag ok">Done · Batch 2</span> Per-foot <code>FOOTFALL_OVERRIDES</code> (std footfall kept); s06 chop <code>0.81→0.07</code></td>
+          <td><a href="#item-10">Fix loose right-shoe sensor causing choppy step speeds</a></td>
+          <td class="mono">s05_s06 (s06)</td>
+          <td class="mono">unsure → <strong>~2 hr</strong></td>
+          <td><span class="tag ok">Done · Batch 2</span> Kept standard gyro+accel footfall detection unchanged globally; added opt-in per-foot <code>FOOTFALL_OVERRIDES</code> so raising only <code>s06</code>'s loose <code>right_foot_b</code> thresholds (<code>W_FF=60°/s, A_FF=2.0 m/s²</code>) cuts <code>T26</code> step-speed choppiness <code>0.81 → 0.07 m/s</code> (choppy bouts <code>23 → 5</code>) without touching <code>s05</code></td>
         </tr>
         <tr data-tier="med" data-status="done">
           <td><span class="chip med">Med</span></td>
           <td class="num">#5</td>
-          <td><span class="tag ok">Done · Batch 3</span> <code>CHAIN_FORWARD=True</code> + <code>STOP_EXTEND_MAX_S=5.0 s</code>; 3/189 recovered, 0 run-ons</td>
+          <td><a href="#item-5">Auto-capture missed end steps when Stop button is pressed early</a></td>
+          <td class="mono">s07_s08 T10, T41</td>
+          <td class="mono">unsure → <strong>~1.5 hr</strong></td>
+          <td><span class="tag ok">Done · Batch 3</span> Added <code>CHAIN_FORWARD=True</code> + bumped <code>STOP_EXTEND_MAX_S=5.0 s</code>; recovers 3/189 early-stop bouts (incl. T10 +4 steps), 0 run-ons</td>
         </tr>
         <tr data-tier="med" data-status="done">
           <td><span class="chip med">Med</span></td>
           <td class="num">#14</td>
-          <td><span class="tag ok">Done · Batch 2</span> Opt-in slow-start look-back (<code>DEFAULT_INIT_FOOTSPEED_HIGH=0.0</code> OFF after A/B)</td>
+          <td><a href="#item-14">Occasional missed first step (thresholding / early drift)</a></td>
+          <td class="mono">s05_s06 T13, T14</td>
+          <td class="mono">unsure → <strong>~2 hr</strong></td>
+          <td><span class="tag ok">Done · Batch 2</span> Implemented opt-in slow-start look-back in <code>snug_start()</code>, kept OFF by default (<code>DEFAULT_INIT_FOOTSPEED_HIGH=0.0</code>) after A/B showed global 0.55 pulled 19/189 clean bouts onto pre-walk drift</td>
         </tr>
         <tr data-tier="med" data-status="done">
           <td><span class="chip med">Med</span></td>
           <td class="num">#12</td>
-          <td><span class="tag ok">Done · Batch 1</span> Overview shades post-algorithm <code>[gait_start_s, gait_end_s]</code> + dashed raw press</td>
+          <td><a href="#item-12">Overview selection looks off when trajectories look right</a></td>
+          <td class="mono">s05_s06 T1 r2</td>
+          <td class="mono">unsure → <strong>~30 min</strong></td>
+          <td><span class="tag ok">Done · Batch 1</span> Top overview now shades the post-algorithm <code>[gait_start_s, gait_end_s]</code> walk with solid edges + subtle dashed raw button press</td>
         </tr>
         <tr data-tier="med" data-status="done">
           <td><span class="chip med">Med</span></td>
           <td class="num">#2</td>
-          <td><span class="tag ok">Done · Batch 4</span> <code>_resetting_horizontal_excursion()</code> resets at ≥0.75 s rest plateaus in G3</td>
+          <td><a href="#item-2">G3 horizontal excursion: L/R feet move in opposite directions</a></td>
+          <td class="mono">s07_s08 T1 (s08)</td>
+          <td class="mono">quick → <strong>~45 min</strong></td>
+          <td><span class="tag ok">Done · Batch 4</span> Replaced unsigned <code>‖P(t)−P(0)‖</code> with per-walk resetting excursion (resets to 0 m at ≥0.75 s rest plateaus) so L &amp; R climb together</td>
         </tr>
         <tr data-tier="med" data-status="done">
           <td><span class="chip med">Med</span></td>
           <td class="num">#3</td>
-          <td><span class="tag ok">Done · Batch 1</span> Verified 189/189 snugged; explicit <code>Snug start</code> label + status box text</td>
+          <td><a href="#item-3">Standardize start snugging on every bout (not only pre-start steps)</a></td>
+          <td class="mono">s07_s08</td>
+          <td class="mono">quick/med → <strong>~20 min</strong></td>
+          <td><span class="tag ok">Done · Batch 1</span> Verified start snugging already runs on 189/189 bouts; added explicit <code>Snug start</code> callout at <code>t=0</code> + status box text</td>
         </tr>
         <tr data-tier="med" data-status="done">
           <td><span class="chip med">Med</span></td>
           <td class="num">#4</td>
-          <td><span class="tag ok">Done · Batch 4</span> <code>scoring.exclude()</code> &amp; G4 <code>EXCLUDE</code> keep placeholder row + <code>qc_status</code>/<code>qc_note</code></td>
+          <td><a href="#item-4">Standard procedure for throwing out bad trials</a></td>
+          <td class="mono">s07_s08 T2 r1 B</td>
+          <td class="mono">quick/med → <strong>~1 hr</strong></td>
+          <td><span class="tag ok">Done · Batch 4</span> Added <code>scoring.exclude()</code> &amp; G4 <code>EXCLUDE</code>: keeps all 192 placeholder rows with <code>NaN</code> outcomes, sets <code>qc_status</code>/<code>qc_note</code>, omits from exports</td>
         </tr>
         <tr data-tier="lowmed" data-status="done">
           <td><span class="chip lowmed">Low-Med</span></td>
           <td class="num">#7</td>
-          <td><span class="tag ok">Done · Batch 3</span> Exact Bellman DP + protocol walker (T45 #88→#87) + per-(foot, rep) mag flag</td>
+          <td><a href="#item-7">Flag/prevent capturing return bout via heading data</a></td>
+          <td class="mono">s07_s08 T45 r1 b2</td>
+          <td class="mono">med/unsure → <strong>~2–3 hr</strong></td>
+          <td><span class="tag ok">Done · Batch 3</span> Exact Bellman DP + protocol-walker scoring (auto-fixes T45 snip #88→#87, 0 regressions) + per-(foot, rep) tilt-compensated magnetometer reversal flag</td>
         </tr>
         <tr data-tier="lowmed" data-status="done">
           <td><span class="chip lowmed">Low-Med</span></td>
           <td class="num">#11</td>
-          <td><span class="tag ok">Done · Batch 2</span> Documented footfall-to-step pipeline + exported <code>step_speed_chop_mps</code> QC cols</td>
+          <td><a href="#item-11">How strides become steps &amp; occasional choppy speeds elsewhere</a></td>
+          <td class="mono">general</td>
+          <td class="mono">quick/med → <strong>Doc + QC</strong></td>
+          <td><span class="tag ok">Done · Batch 2</span> Documented footfall-to-step pipeline (no longer uses strides) + exported <code>n_steps</code>, <code>n_same_foot_skips</code> &amp; <code>step_speed_chop_mps</code> QC columns</td>
         </tr>
         <tr data-tier="low" data-status="done">
           <td><span class="chip low">Low</span></td>
           <td class="num">#1</td>
-          <td><span class="tag ok">Done · Batch 4</span> <code>_rescore_window()</code> opens all prior/trailing/between time anchored to known trials</td>
+          <td><a href="#item-1">Using G3 when Trial 1 is missing start/end buttons</a></td>
+          <td class="mono">s07_s08 T1 r1</td>
+          <td class="mono">unsure → <strong>~1 hr</strong></td>
+          <td><span class="tag ok">Done · Batch 4</span> Missed trials in G3 now anchor to bounding known trials (all prior time for Trial 1, trailing time for last trial, or full gap between neighbors)</td>
         </tr>
         <tr data-tier="low" data-status="done">
           <td><span class="chip low">Low</span></td>
           <td class="num">#13</td>
-          <td><span class="tag ok">Done · Batch 1</span> Bold white-boxed colored-border labels (<code>zorder=6</code>) + solid gait edges</td>
+          <td><a href="#item-13">Make analyzed trial label in top SVG overview as clear as neighbors</a></td>
+          <td class="mono">general</td>
+          <td class="mono">quick → <strong>~15 min</strong></td>
+          <td><span class="tag ok">Done · Batch 1</span> Promoted analyzed bout labels to bold white-boxed colored frames (<code>zorder=6</code>) with solid gait edges</td>
         </tr>
       </tbody>
     </table>
