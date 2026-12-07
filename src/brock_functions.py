@@ -1234,61 +1234,100 @@ def align_snips_to_expected(measured, expected, gap_penalty=0.55, times=None,
             return gap_penalty * 0.9   # unmeasurable snip: near-neutral match
         return abs(o - e) / max(o, e, 0.5)
 
-    def tcost(i, j, prev):
-        """Penalty for the time step into a diagonal match at (i, j), 1-based.
-
-        Charged ONLY when expected rows j-2 and j-1 are the two bouts of the
-        same trial-rep: those walkers go one after the other (~13 s), so a match
-        implying minutes between them is the specific pathology worth
-        forbidding. `prev` is the 0-based index of the most recently matched
-        snip along the optimal path reaching `(i - 1, j - 1)`, so skipping a
-        real bout snip to jump onto a later return walk pays the full gap from
-        bout 1 rather than the short gap from the skipped snip.
-        """
-        if not use_time or j < 2 or not same_trial[j - 1] or prev < 0:
-            return 0.0
-        dt = times[i - 1] - times[prev]
-        want = spacing['within_trial_s']
-        if dt <= want:
-            return 0.0
-        return min((dt - want) / (want + 20.0), 6.0)
-
+    # Exact Bellman-optimal DP for within-trial time consistency:
+    # D[i, j]       = min cost aligning snips[0..i-1] to exp[0..j-1].
+    # D_match[i, j] = min cost aligning snips[0..i-1] to exp[0..j-1] with
+    #                 (i-1, j-1) matched. Keeping D_match explicitly lets any
+    #                 same_trial bout-2 match search over EVERY candidate snip k
+    #                 for bout 1 (j-2) — or bout 1 missed (no dt penalty) —
+    #                 without greedy predecessor history breaking optimality.
+    want = float(spacing['within_trial_s']) if use_time else 0.0
     D = np.full((n + 1, m + 1), np.inf)
     D[0, 0] = 0.0
     D[:, 0] = np.arange(n + 1) * gap_penalty
     D[0, :] = np.arange(m + 1) * gap_penalty
-    diag = np.zeros((n + 1, m + 1))
-    last_snip = np.full((n + 1, m + 1), -1, dtype=int)
-    for i in range(1, n + 1):
-        inf_pen = (inferred_penalty
-                   if (inf_arr is not None and inf_arr[i - 1]) else 0.0)
-        for j in range(1, m + 1):
+    D_match = np.full((n + 1, m + 1), np.inf)
+    # choice: 0 = match (D_match), 1 = up (skip snip i-1), 2 = left (skip exp j-1)
+    choice = np.zeros((n + 1, m + 1), dtype=np.int8)
+    choice[1:, 0] = 1
+    choice[0, 1:] = 2
+    # match_prev[i, j]: -2 = ordinary match from D[i-1, j-1];
+    #                   -1 = same_trial bout-2 where bout 1 (j-2) was missed;
+    #                   k >= 0 = same_trial bout-2 where bout 1 matched snip k.
+    match_prev = np.full((n + 1, m + 1), -2, dtype=np.int32)
+
+    for j in range(1, m + 1):
+        ej = exp[j - 1]
+        paired = use_time and j >= 2 and bool(same_trial[j - 1])
+        for i in range(1, n + 1):
             o = obs[i - 1, j - 1] if obs_2d else obs[i - 1]
-            prev = last_snip[i - 1, j - 1]
-            diag[i, j] = (dcost(o, exp[j - 1])
-                          + time_weight * tcost(i, j, prev)
-                          + inf_pen)
-            c_diag = D[i - 1, j - 1] + diag[i, j]
+            inf_pen = (inferred_penalty
+                       if (inf_arr is not None and inf_arr[i - 1]) else 0.0)
+            base_c = dcost(o, ej) + inf_pen
+            if not paired:
+                c_diag = D[i - 1, j - 1] + base_c
+                match_prev[i, j] = -2
+            else:
+                # Case 1: bout 1 (j-2) was missed -> no within-trial dt penalty
+                best_pre = D[i - 1, j - 2] + gap_penalty
+                best_p = -1
+                # Case 2: bout 1 (j-2) matched snip k in 0..i-2, skipping k+1..i-2
+                if i >= 2:
+                    prev_costs = D_match[1:i, j - 1]
+                    skips = np.arange(i - 2, -1, -1, dtype=float) * gap_penalty
+                    dts = times[i - 1] - times[:i - 1]
+                    tcs = np.where(dts <= want, 0.0,
+                                   np.minimum((dts - want) / (want + 20.0), 6.0))
+                    cand = prev_costs + skips + time_weight * tcs
+                    k_best = int(np.argmin(cand))
+                    if cand[k_best] <= best_pre:
+                        best_pre = float(cand[k_best])
+                        best_p = k_best
+                c_diag = best_pre + base_c
+                match_prev[i, j] = best_p
+            D_match[i, j] = c_diag
+
             c_up = D[i - 1, j] + gap_penalty
             c_left = D[i, j - 1] + gap_penalty
             if c_diag <= c_up and c_diag <= c_left:
                 D[i, j] = c_diag
-                last_snip[i, j] = i - 1
+                choice[i, j] = 0
             elif c_up <= c_left:
                 D[i, j] = c_up
-                last_snip[i, j] = last_snip[i - 1, j]
+                choice[i, j] = 1
             else:
                 D[i, j] = c_left
-                last_snip[i, j] = last_snip[i, j - 1]
+                choice[i, j] = 2
+
     matches, missed, extra = [], [], []
     i, j = n, m
+    in_match = False
     while i > 0 or j > 0:
-        if i > 0 and j > 0 and np.isclose(D[i, j], D[i - 1, j - 1] + diag[i, j]):
-            matches.append((i - 1, j - 1)); i, j = i - 1, j - 1
-        elif i > 0 and np.isclose(D[i, j], D[i - 1, j] + gap_penalty):
-            extra.append(i - 1); i -= 1
+        if in_match:
+            matches.append((i - 1, j - 1))
+            p = int(match_prev[i, j])
+            if p == -2:
+                i, j = i - 1, j - 1
+                in_match = False
+            elif p == -1:
+                missed.append(j - 2)
+                i, j = i - 1, j - 2
+                in_match = False
+            else:
+                for x in range(i - 2, p, -1):
+                    extra.append(x)
+                i, j = p + 1, j - 1
+                in_match = True
         else:
-            missed.append(j - 1); j -= 1
+            ch = int(choice[i, j])
+            if ch == 0:
+                in_match = True
+            elif ch == 1:
+                extra.append(i - 1)
+                i -= 1
+            else:
+                missed.append(j - 1)
+                j -= 1
     return matches[::-1], sorted(missed), sorted(extra)
 
 
@@ -1521,10 +1560,10 @@ def align_snips_to_trial_table(feet, snips, processed_trialtable, pad_seconds=1.
     them. time_weight=0 restores the old behaviour.
 
     `first_walker`: optional `'a'` or `'b'`. When given, each expected bout is
-    scored against the protocol-scheduled walker's farther-moving foot distance
-    (`max(dist_left_foot_<p>, dist_right_foot_<p>)`, falling back to
+    scored against the protocol-scheduled walker's mean foot excursion
+    (`nanmean(dist_left_foot_<p>, dist_right_foot_<p>)`, falling back to
     `align_max_m` if neither foot column exists in `measured`) so another
-    person's walk-back cannot hijack that bout.
+    person's walk-back or single-foot standing drift cannot hijack that bout.
 
     `redo_at_end`, `redone_in_place`, `first_attempt_clicked`: forwarded to
     `expected_bouts()`. Any matched `_discard_redo=True` rows (absorbed
@@ -1575,7 +1614,7 @@ def align_snips_to_trial_table(feet, snips, processed_trialtable, pad_seconds=1.
                 vals = measured[cols].to_numpy(float)
                 all_nan = np.all(np.isnan(vals), axis=1)
                 safe = np.where(all_nan[:, None], 0.0, vals)
-                person_dist[p] = np.where(all_nan, np.nan, np.nanmax(safe, axis=1))
+                person_dist[p] = np.where(all_nan, np.nan, np.nanmean(safe, axis=1))
             else:
                 person_dist[p] = fallback
         obs_scores = np.empty((len(measured), len(expected)), float)
@@ -1930,8 +1969,9 @@ def add_gait_timing(feet, aligned, only=None, resnug=True, cache=None):
         row = out.loc[idx]
         person = str(row['walker']).rsplit('_', 1)[-1]
         manual = bool(row.get('manual', False) == True)
-        key = ('gait4', person, float(row['start_s']), float(row['stop_s']),
-               manual, resnug, WALKBACK_CUT, CHAIN_BACK, ov_key)
+        key = ('gait5', person, float(row['start_s']), float(row['stop_s']),
+               manual, resnug, WALKBACK_CUT, CHAIN_BACK, CHAIN_FORWARD,
+               STOP_EXTEND_MAX_S, ov_key)
         if cache is not None and key in cache:
             g0, g1, stop, ext, walked, came_back, wbc, chain, nst, nsk, chop = cache[key]
         else:
@@ -2280,6 +2320,13 @@ def _bout_title(row, walked_m=None, came_back=False):
         txt += f", walked {walked_m:.1f} m (as drawn)"
     if came_back:
         txt += ' [walked back after a turn - check the end]'
+    hr = row.get('heading_reversed')
+    if hr is not None and pd.notna(hr) and bool(hr):
+        dev = row.get('heading_dev_deg')
+        if dev is not None and pd.notna(dev) and np.isfinite(float(dev)):
+            txt += f' [reversed heading {float(dev):.0f} deg - check direction]'
+        else:
+            txt += ' [reversed heading - check direction]'
     if pd.notna(row.get('align_max_m')):
         txt += f", align max {row['align_max_m']:.1f} m"
     return txt + (' [inferred stop]' if row.get('inferred') else '')
@@ -2342,7 +2389,8 @@ def _render_inspect_block(axes5, feet, pairs, row, period,
         res['walked_m'], res['came_back'] = travel['mean'], travel['came_back']
         title_artist.set_text(_bout_title(row, walked_m=res['walked_m'],
                                           came_back=res['came_back']))
-        if res['came_back']:
+        hr = row.get('heading_reversed')
+        if res['came_back'] or (hr is not None and pd.notna(hr) and bool(hr)):
             title_artist.set_color('tab:red')
 
         ax_acc = axes5[2]
@@ -3924,13 +3972,14 @@ def apply_manual_rescore(aligned, csv_path):
             for col in ('snip', 'start_s', 'stop_s', 'duration_s',
                         'align_max_m', 'align_error_m', 'reaction_s',
                         'gait_start_s', 'gait_end_s', 'gait_duration_s',
-                        'end_extended_s', 'walked_m', 'walked_error_m'):
+                        'end_extended_s', 'walked_m', 'walked_error_m',
+                        'heading_dev_deg'):
                 if col in aligned:
                     aligned.loc[i, col] = np.nan
             for col in ('inferred', 'jumped_gun'):
                 if col in aligned:
                     aligned.loc[i, col] = False
-            for col in ('stop_found', 'came_back'):
+            for col in ('stop_found', 'came_back', 'heading_reversed'):
                 if col in aligned:
                     aligned.loc[i, col] = pd.NA
             aligned.loc[i, 'manual'] = True

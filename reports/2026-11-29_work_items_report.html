@@ -370,8 +370,8 @@ footer{
       <p>On <code>s07_s08 T10 r1 b1</code>, <code>stop_after()</code> searched <code>STOP_SEARCH_S = 1.5 s</code> ahead of the +2 s window end, spotted the real stop 1.30 s later, and returned <code>stop_found=True</code> — abandoning <strong>3 full-speed steps</strong> (4.04, 3.22, 1.34 m/s) starting <code>0.01 s</code> after the cut. Forward swing chaining fixes this cleanly.</p>
     </div>
     <div class="hl">
-      <strong>3. Magnetometers fail indoors, but gyro relative heading works (#7)</strong>
-      <p>Tested across all 189 bouts of <code>s07_s08</code>: indoor hallway magnetic distortion produces <code>58°–83°</code> median spread even after hard-iron calibration (and flips <code>T45 r1 b2</code>). By contrast, short-window gyro heading cleanly measures a <strong>174° reversal</strong> (<code>-3.1°</code> vs <code>+170.8°</code>) between the real outbound snip (#87) and captured return snip (#88).</p>
+      <strong>3. Tilt-compensated magnetometer heading works per (foot, rep) (#7 — corrected 2026-12-07)</strong>
+      <p>Participants swap ends of the hallway between Rep 1 and Rep 2 (~180° opposite travel); an initial check that pooled reps averaged antipodal directions. Computed separately per <code>(foot, rep)</code> with <code>acc_tilt</code> gravity leveling, outbound azimuth on <code>s07_s08</code> has <strong><code>5.8°–15.4°</code> median |dev|</strong> across all 4 feet × 2 reps, catching real reversed/return bouts (<code>T45 r1 b2</code>, <code>T45 r2 b1</code>, <code>T8 r1 b2</code>) with <strong>0 false positives</strong> on both <code>s07_s08</code> and <code>s05_s06</code>.</p>
     </div>
     <div class="hl">
       <strong>4. "Algorithm magic" vs misleading plot shading (#12, #3, #4)</strong>
@@ -497,7 +497,7 @@ footer{
           <td><a href="#item-7">Flag/prevent capturing return bout via heading data</a></td>
           <td class="mono">s07_s08 T45 r1 b2</td>
           <td class="mono">med/unsure → <strong>~2–3 hr</strong></td>
-          <td><span class="tag err">Mag fails; gyro works</span> Penalize <code>inferred</code> snips + gyro 180° reversal flag</td>
+          <td><span class="tag ok">Fixed + mag works</span> Penalize <code>inferred</code> + protocol walker + per-(foot, rep) mag flag</td>
         </tr>
         <tr data-tier="lowmed">
           <td><span class="chip lowmed">Low-Med</span></td>
@@ -1098,11 +1098,11 @@ footer{
     <blockquote class="quote">"we think the algorithm captured the return bout because buttons were very far off, maybe we can use heading data to help flag these cases?"</blockquote>
 
     <div class="evidence">
-      <strong>Verified on <code>s07_s08 T45 r1 b2</code> — Confirmed Return Capture + Magnetometer vs Gyro Heading Test:</strong>
+      <strong>Verified on <code>s07_s08 T45 r1 b2</code> — Confirmed Return Capture + Per-(Foot, Rep) Magnetometer Heading Test (updated 2026-12-07):</strong>
       <div class="tbl" style="margin-top:6px">
         <table>
           <thead>
-            <tr><th>Snip</th><th>Window [s]</th><th>Clicked vs Inferred</th><th><code>align_max_m</code> (who)</th><th>Person B dist</th><th>Gyro Heading</th><th>Mag Heading (cal)</th></tr>
+            <tr><th>Snip</th><th>Window [s]</th><th>Clicked vs Inferred</th><th><code>align_max_m</code> (who)</th><th>Person B dist</th><th>Gyro ΔHeading</th><th>Tilt-Comp Mag Dev (vs rep median)</th></tr>
           </thead>
           <tbody>
             <tr>
@@ -1112,7 +1112,7 @@ footer{
               <td class="mono">4.50 m (A)</td>
               <td class="mono">2.63 m</td>
               <td>A outbound</td>
-              <td>—</td>
+              <td class="mono">inlier (outbound)</td>
             </tr>
             <tr>
               <td class="mono"><strong>#87 (REAL b2)</strong></td>
@@ -1121,7 +1121,7 @@ footer{
               <td class="mono">4.31 m (B)</td>
               <td class="mono"><strong>4.31 m</strong></td>
               <td class="mono"><strong>−3.1°</strong> (outbound)</td>
-              <td class="mono">L: 124°, R: 32° <span class="tag err">noisy</span></td>
+              <td class="mono"><strong>inlier (&lt; 20°)</strong> <span class="tag ok">outbound</span></td>
             </tr>
             <tr>
               <td class="mono">#88 (CAPTURED)</td>
@@ -1130,25 +1130,25 @@ footer{
               <td class="mono">5.48 m (<strong>A!</strong>)</td>
               <td class="mono">3.59 m</td>
               <td class="mono"><strong>+170.8° (Δ=174°!)</strong></td>
-              <td class="mono">L: 63°, R: 37° <span class="tag err">inverted</span></td>
+              <td class="mono"><strong>127°–158°</strong> <span class="tag err">reversed!</span></td>
             </tr>
           </tbody>
         </table>
       </div>
-      <p style="margin-top:6px"><strong>Why indoor magnetometer heading cannot be used:</strong> Across all 189 outbound bouts in <code>s07_s08</code>, raw and hard-iron-calibrated magnetometer vectors show <strong>58°–83° median spread</strong> due to hallway steel/rebar magnetic distortion (and read closer to "outbound" on the return walk than on the real outbound walk!). <strong>Short-window gyro-integrated heading</strong>, however, drifts &lt; 2° over 20 s and cleanly reveals the exact <strong>174° reversal</strong> between #87 and #88.</p>
+      <p style="margin-top:6px"><strong>Correction (2026-12-07) — Indoor tilt-compensated magnetometer heading <em>does</em> work when grouped by <code>(foot, rep)</code>:</strong> An earlier test pooled Rep 1 and Rep 2 together — but participants <strong>swap ends of the hallway between reps</strong> (~180° opposite outbound directions), which averaged antipodal clusters into artificial 58°–83° noise. Leveled via <code>acc_tilt</code> (<code>R_y(θ) @ R_x(φ)</code>) during stance and compared separately per <code>(foot, rep)</code>, <code>s07_s08</code> outbound heading shows <strong>5.8°–15.4° median |dev|</strong> across all 4 feet × 2 reps. Across all 189 bouts of the pre-fix <code>s07_s08</code> table, only 3 bouts exceed 90° — all genuine reversed/return captures (<code>T45 r1 b2</code> at 127°, <code>T45 r2 b1</code> at 124°, <code>T8 r1 b2</code> at 91°) with <strong>0 false positives</strong> (and 0 false positives across <code>s05_s06</code>).</p>
     </div>
 
     <div class="fix-panel">
-      <h4>Proposed Fix (Fix Alignment Root Causes + Add Gyro Reversal Flag)</h4>
+      <h4>Implemented Fix (Fix Alignment Root Causes + Per-(Foot, Rep) Magnetometer Flag)</h4>
       <ol>
         <li><strong>Fix the three alignment causes that let #88 beat #87 in the first place:</strong>
           <ul>
-            <li>Penalize <code>inferred=True</code> snips slightly in <code>align_snips_to_expected()</code> (e.g. <code>+0.15</code> cost) so a real clicked Start+Stop pair (#87) beats an inferred orphan Start (#88).</li>
+            <li>Penalize <code>inferred=True</code> snips in <code>align_snips_to_expected()</code> (<code>inferred_penalty=0.15</code>) so a real clicked Start+Stop pair (#87) beats an inferred orphan Start (#88).</li>
             <li>Score <code>dcost</code> using the <strong>protocol-expected walker's feet</strong> (pass <code>first_walker</code> into alignment) instead of <code>max</code> over all 4 feet — on #88, Person B only moved <code>3.59 m</code> while #87 was <code>4.31 m</code> (closer to 5.0 m), so #87 wins outright!</li>
-            <li>Fix <code>tcost()</code> (<code>line 964</code>): currently it checks <code>times[i-1] − times[i-2]</code> (comparing #88 against the <em>skipped</em> #87 = 8.3 s instead of matched #86 = 22.3 s).</li>
+            <li>Upgrade the within-trial <code>tcost</code> DP to an exact Bellman-optimal formulation tracking <code>D_match[i, j]</code> so skipping a real bout snip to jump onto a later return walk pays the true gap from bout 1 without poisoning subproblem optimality or penalizing bout 2 when bout 1 was missed.</li>
           </ul>
         </li>
-        <li><strong>Add a gyro-heading <code>possible_return</code> QC flag (no magnetometer needed):</strong> For any matched bout where <code>inferred=True</code>, <code>walker_changed=True</code>, or an unmatched <code>extra</code> snip sits within 15 s before it, mechanize the walker's foot over <code>[start_s − 15 s, stop_s + 5 s]</code>. If an equal-distance walk by the same person precedes the matched bout with a <strong>135°–225° gyro travel-direction reversal</strong>, flag <code>possible_return = True</code> in the bout table and print a red warning on the SVG title.</li>
+        <li><strong>Add a per-<code>(foot, rep)</code> tilt-compensated magnetometer QC flag (<code>flag_reversed_headings()</code>):</strong> Wired into <code>add_gait_timing()</code>; projects each foot's stance magnetometer vector into the horizontal plane via <code>acc_tilt</code>, computes the robust circular reference azimuth per <code>(foot, rep)</code>, and outputs <code>heading_dev_deg</code> and <code>heading_reversed</code> (<code>dev &gt; 90°</code>), printing a red <code>[reversed heading ... - check direction]</code> warning on the SVG title.</li>
       </ol>
     </div>
   </article>
@@ -1338,7 +1338,7 @@ ax.text(g0, 0.98, f' T{trial} r{rep} b{bout} ({who})',
       <ul>
         <li>Add <code>EXCLUDE_TIME_WINDOWS</code>, <code>redo_at_end</code>, and <code>anchors</code> for sessions with redone trials like <code>s11_s12</code> (#9).</li>
         <li>Fix <code>stop_after()</code> lookahead bug + add forward swing chaining guarded by <code>WALKBACK_CUT</code> (#5).</li>
-        <li>Penalize <code>inferred</code> snips, score alignment by protocol walker, fix <code>tcost</code>, and add gyro-heading <code>possible_return</code> flag (#7).</li>
+        <li>Penalize <code>inferred</code> snips, score alignment by protocol walker, upgrade <code>tcost</code> to exact Bellman DP, and add per-(foot, rep) tilt-compensated magnetometer <code>heading_reversed</code> flag (#7).</li>
       </ul>
     </div>
     <div class="batch" style="--b:var(--p-low)">

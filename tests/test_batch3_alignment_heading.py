@@ -396,6 +396,52 @@ class AlignmentItem7FixesTests(unittest.TestCase):
         self.assertEqual(missed, [])
         self.assertEqual(extra, [2, 3])
 
+    def test_bout1_missed_does_not_charge_tcost_against_previous_trial(self):
+        # Trial 1: 8.0m (matched to snips 0, 1 at t=100, 120)
+        # Trial 2: 2.5m (bout 1 MISSED; bout 2 is snip 2 at t=200, 80s after T1 b2!)
+        # If bout 2 were penalized against T1 b2 (dt=80s -> tcost=1.22 > gap 0.9),
+        # the aligner would wrongly drop snip 2 as missed+extra instead of matching it!
+        matches, missed, extra = bf.align_snips_to_expected(
+            measured=[8.0, 8.0, 2.5],
+            expected=[8.0, 8.0, 2.5, 2.5],
+            times=[100.0, 120.0, 200.0],
+            same_trial=[False, True, False, True],
+            spacing={'within_trial_s': 13.0, 'between_trial_s': 40.0},
+            time_weight=0.6,
+        )
+        # Must match all 3 snips (leaving only one of T2's bouts missed, never 2 missed!)
+        self.assertEqual(len(matches), 3)
+        self.assertEqual(len(extra), 0)
+        self.assertEqual(len(missed), 1)
+
+    def test_exact_dp_preserves_optimal_substructure_with_paired_time_cost(self):
+        # Directly reproduces s07_s08 T37-T39 r2 (3 consecutive 2.5 m trials,
+        # 6 snips where snip 0 is isolated, snip 1 is isolated, snips 2+3 are a
+        # clean 17.7s pair, snips 4+5 are a clean 18.7s pair).
+        # A greedy last_snip DP chooses snip 0->T37b1, snip 1->T38b1 at (i=2,j=T38b1),
+        # poisoning T38b2 with dt=85s and dropping snips 4 & 5 (4 matches, 2 missed!).
+        # Exact Bellman-optimal DP must match 5 bouts (1->T37b1, 2->T38b1, 3->T38b2,
+        # 4->T39b1, 5->T39b2) with only 1 missed and 1 extra!
+        obs_b = [2.06, 2.43, 1.93, 3.30, 2.11, 2.34]
+        obs_a = [3.84, 1.98, 2.09, 3.20, 7.02, 3.63]
+        # Rep 2 protocol: b1=B, b2=A for each of 3 trials
+        measured_2d = np.column_stack([obs_b, obs_a, obs_b, obs_a, obs_b, obs_a])
+        matches, missed, extra = bf.align_snips_to_expected(
+            measured=measured_2d,
+            expected=[2.5] * 6,
+            times=[7495.1, 7558.0, 7625.6, 7643.2, 7675.2, 7693.9],
+            same_trial=[False, True, False, True, False, True],
+            spacing={'within_trial_s': 13.0, 'between_trial_s': 40.0},
+            time_weight=0.6,
+        )
+        self.assertEqual(len(matches), 5)
+        self.assertEqual(len(missed), 1)
+        self.assertEqual(len(extra), 1)
+        # Both complete pairs (2,3) and (4,5) must be matched intact
+        m_dict = dict(matches)
+        self.assertEqual(m_dict[2] + 1, m_dict[3])
+        self.assertEqual(m_dict[4] + 1, m_dict[5])
+
     def test_protocol_walker_scoring_reproduces_t45_r1_b2_87_vs_88(self):
         # Reproduce exact s07_s08 T45 r1 b2 scenario:
         # Target = 5.5 m, Rep 1: first_walker='a' -> bout 1 = A, bout 2 = B.
@@ -615,6 +661,27 @@ class ReversedHeadingFlagTests(unittest.TestCase):
         self.assertIn('heading_reversed', out.columns)
         self.assertEqual(out['heading_reversed'].tolist(),
                          [False, False, True, False])
+
+    def test_bout_title_includes_reversed_heading_warning(self):
+        base = {
+            'rep': 1, 'bout': 2, 'walker': 'left_foot_b',
+            'participant_id': 's08', 'imu_person': 'B',
+            'distance_m': 5.0, 'align_max_m': 5.1, 'inferred': False,
+        }
+        t_rev = bf._bout_title({**base, 'heading_reversed': True,
+                                'heading_dev_deg': 164.7}, walked_m=4.8)
+        self.assertIn('[reversed heading 165 deg - check direction]', t_rev)
+
+        t_rev_nodeg = bf._bout_title({**base, 'heading_reversed': True,
+                                      'heading_dev_deg': np.nan})
+        self.assertIn('[reversed heading - check direction]', t_rev_nodeg)
+
+        t_ok = bf._bout_title({**base, 'heading_reversed': False,
+                               'heading_dev_deg': 8.2}, walked_m=4.8)
+        self.assertNotIn('reversed heading', t_ok)
+
+        t_na = bf._bout_title({**base, 'heading_reversed': pd.NA})
+        self.assertNotIn('reversed heading', t_na)
 
 
 if __name__ == '__main__':

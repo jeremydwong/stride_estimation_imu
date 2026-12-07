@@ -1353,3 +1353,48 @@ User-directed ("do both"). All three in the shared engine/pipeline:
     `s07_s08` pulled 19/189 clean bouts ~0.8 s back onto pre-walk drift with 0
     steps gained).
 - **Tests:** 68/68 passing (`test_batch1_metadata_exports.py` + `test_batch2_step_timing.py` + 41 existing).
+
+### 2026-12-07 — Batch 3 implemented & real-data verified (#5, #9, #7)
+
+- **#5 Early Stop press (`CHAIN_FORWARD`, `STOP_EXTEND_MAX_S = 5.0`):**
+  - Bumped `STOP_EXTEND_MAX_S` from `3.0` to `5.0` s (user-approved) and added
+    `CHAIN_FORWARD = True` + `_continues_walking_after()` in `brock_functions.py`.
+  - When `stop_after()` returns `True` inside `find_straight_gait_window()`,
+    automatic bouts still extend if a committed swing (`>= DEFAULT_START_FOOTSPEED_HIGH`)
+    starts within `CHAIN_GAP_S` after `end_abs` with NO `>= STOP_HOLD_S` (0.25 s)
+    both-feet-still pause in between; guarded by `WALKBACK_CUT` and a `last_stop_w`
+    fallback.
+  - Verified on all 189 bouts of `s07_s08`: only 3/189 bouts change — all genuine
+    early-stop recoveries (`T10 r1 b1`: +1.26 s, 14→18 steps, 10.38→11.55 m vs 12 m;
+    `T41 r1 b1`: +0.44 s, 9→11 steps, 6.89→7.29 m vs 8 m; `T29 r2 b1`: +0.74 s,
+    11→13 steps, 7.24→7.75 m vs 8 m); `T41 r2 b1` stays cleanly at its handoff pause
+    (7823.91 s), 0 run-ons.
+- **#9 Redone trials (`parse_trial_specs`, `exclude_windows`, `redo_at_end`, `redone_in_place`):**
+  - Added `parse_trial_specs(specs, n_trials=48)` accepting both `(trial, rep)`
+    tuples and `1..96` session trial numbers/ranges; added `exclude_windows`
+    (`'s'`/`'min'`) on `automatically_score_movements_from_events()`.
+  - Added `redo_at_end`, `redone_in_place`, and `first_attempt_clicked=True` on
+    `expected_bouts()` and `align_snips_to_trial_table()`, absorbing botched
+    attempts into `res['discarded_redo']` while returning `res['aligned']` sorted
+    in canonical order. Verified 100% exact recovery on synthetic Trials 49–53
+    inserted into real `s07_s08` snips (both `redone_in_place` and `redo_at_end`).
+- **#7 Return-bout prevention & per-`(foot, rep)` magnetometer heading flag:**
+  - Upgraded `align_snips_to_expected()` to an exact Bellman-optimal DP tracking
+    `D_match[i, j]` for within-trial `tcost` (eliminates both the skipped-snip
+    `tcost` jump bug and greedy-predecessor suboptimality, and never penalizes
+    bout 2 when bout 1 was missed), added `inferred_penalty=0.15`, and added
+    protocol-walker scoring (`first_walker` using `nanmean` across each person's
+    two feet so single-foot standing drift cannot hijack a bout).
+  - Verified on real data: on `s07_s08`, **1/192** bouts changes vs the cached
+    table — `T45 r1 b2` switches from return snip `#88` to real outbound snip `#87`
+    with 0 regressions; on `s05_s06`, `191/192` matched with 0 regressions.
+  - Added `_tilt_comp_mag_az()` and `flag_reversed_headings()` (wired into
+    `add_gait_timing()`, outputting `heading_dev_deg` & `heading_reversed`, plus
+    red SVG title warning). Grouping separately by `(foot, rep)` accounts for the
+    180° hallway end-swap between Rep 1 and Rep 2 (`5.8°–15.4°` median |dev| on
+    `s07_s08`; flags 3/189 real reversals on the pre-fix table, 0/189 after the
+    aligner fix, and 0/191 false positives on `s05_s06`). Corrected the old
+    magnetometer claim in `reports/2026-11-29_work_items_report.html`.
+- **Notebook & Tests:** Wired all Batch 3 knobs into `notebooks/demo_brock_s07_s08_auto.ipynb`
+  (Cells 2, 4, 8, 19); **106/106** unit tests passing (`test_batch3_early_stop.py` +
+  `test_batch3_alignment_heading.py`).
