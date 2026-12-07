@@ -400,7 +400,7 @@ footer{
   </div>
   <h1>Spreadsheet Work Items: Resolution Status &amp; Before/After Figures</h1>
   <p class="lead">
-    All <strong>15 work items</strong> from the <code>Nov11_2026</code> sheet (<a href="https://docs.google.com/spreadsheets/d/14-AXvfGZhnPphP4bS5XE32H-ImI6txmU/edit?usp=sharing" target="_blank" rel="noopener">source spreadsheet</a>). <strong>All 15 of 15 items (Batches 1–4) are implemented, verified on real <code>s07_s08</code> and <code>s05_s06</code> recordings, and wired into both session notebooks</strong> (118/118 unit tests passing). Every item below includes a real-data <strong>before/after</strong> (or preview) figure — click any figure to zoom full-size.
+    All <strong>15 work items</strong> from the <code>Nov11_2026</code> sheet (<a href="https://docs.google.com/spreadsheets/d/14-AXvfGZhnPphP4bS5XE32H-ImI6txmU/edit?usp=sharing" target="_blank" rel="noopener">source spreadsheet</a>). <strong>14 of 15 items (Batches 1–4) are implemented, verified on real <code>s07_s08</code> and <code>s05_s06</code> recordings, and wired into both session notebooks</strong> (118/118 unit tests passing); <strong>1 item (<code>#14</code>, occasional missed first step)</strong> remains open because we do not yet have a clean automatic fix that avoids hurting normal walks. Every item below includes a real-data <strong>before/after</strong> (or diagnostic) figure — click any figure to zoom full-size.
   </p>
 </header>
 
@@ -408,13 +408,13 @@ footer{
   <div class="kpis">
     <div class="kpi" style="--k:var(--accent)">
       <span class="lbl">Completed (Batches 1–4)</span>
-      <span class="val">15 / 15</span>
-      <span class="sub">All 4 batches implemented &amp; verified</span>
+      <span class="val">14 / 15</span>
+      <span class="sub">All 4 batches shipped &amp; verified</span>
     </div>
     <div class="kpi" style="--k:var(--p-medhigh)">
-      <span class="lbl">Remaining Open</span>
-      <span class="val">0 / 15</span>
-      <span class="sub">s07_s08 &amp; s05_s06 notebooks synced</span>
+      <span class="lbl">Open / No Clean Auto Fix</span>
+      <span class="val">1 / 15</span>
+      <span class="sub">#14 (slow first step — manual for now)</span>
     </div>
     <div class="kpi" style="--k:var(--p-med)">
       <span class="lbl">Automated Verification</span>
@@ -455,8 +455,8 @@ footer{
   <h2>Priority-Sorted Master Index</h2>
   <div class="filters" role="group" aria-label="Filter items by status or priority">
     <button class="fbtn active" data-filter="all" type="button">All (15)</button>
-    <button class="fbtn" data-filter="status:done" type="button">Done (15)</button>
-    <button class="fbtn" data-filter="status:pending" type="button">Pending (0)</button>
+    <button class="fbtn" data-filter="status:done" type="button">Done (14)</button>
+    <button class="fbtn" data-filter="status:pending" type="button">Open (1)</button>
     <button class="fbtn" data-filter="high" type="button">High (2)</button>
     <button class="fbtn" data-filter="medhigh" type="button">Med-High (2)</button>
     <button class="fbtn" data-filter="med" type="button">Med (7)</button>
@@ -524,13 +524,13 @@ footer{
           <td class="mono">unsure → <strong>~1.5 hr</strong></td>
           <td><span class="tag ok">Done · Batch 3</span> When Stop is pressed mid-walk, the algorithm now keeps extending (up to 5 s) through continuous steps until both feet pause — recovering 3/189 early-stop bouts on <code>s07_s08</code> (incl. T10's 4 missed end steps) with zero run-ons</td>
         </tr>
-        <tr data-tier="med" data-status="done">
+        <tr data-tier="med" data-status="pending">
           <td><span class="chip med">Med</span></td>
           <td class="num">#14</td>
           <td><a href="#item-14">Occasional missed first step (thresholding / early drift)</a></td>
           <td class="mono">s05_s06 T13, T14</td>
-          <td class="mono">unsure → <strong>~2 hr</strong></td>
-          <td><span class="tag ok">Done · Batch 2</span> Built an optional detector for slow first steps (&lt; 0.90 m/s), but left it <strong>OFF by default</strong> — testing it across all 189 bouts of <code>s07_s08</code> showed that turning it on globally mistakenly pulled 19 clean walks backward onto pre-walk shuffling/drift without adding any real steps</td>
+          <td class="mono">unsure → <strong>open</strong></td>
+          <td><span class="tag warn">No clean auto fix</span> We do not yet know a good automatic way to catch occasional slow/shuffling first steps without hurting normal walks. A lower-threshold detector we tried pulled 19/189 clean <code>s07_s08</code> walks onto pre-walk drift, so it is left OFF by default; handle rare cases manually in G2/G3</td>
         </tr>
         <tr data-tier="med" data-status="done">
           <td><span class="chip med">Med</span></td>
@@ -961,17 +961,16 @@ footer{
   </article>
 
   <!-- ITEM 14 -->
-  <article class="item" id="item-14" data-tier="med" style="--c:var(--p-med)" data-status="done">
+  <article class="item" id="item-14" data-tier="med" style="--c:var(--p-med)" data-status="pending">
     <div class="item-head">
       <div class="item-title">
         <span class="item-id">#14</span>
         <h3>Occasional Missed First Step (Thresholding vs Early-Trial Drift)</h3>
       </div>
       <div>
-        <span class="tag ok">Done · Batch 2 (8075a61 / dbf96ad)</span>
+        <span class="tag warn">Open · No Clean Auto Fix</span>
         <span class="chip med">Med</span>
-        <span class="tag">Clarification / Fix</span>
-        <span class="tag warn">Med (~2 hr)</span>
+        <span class="tag">Clarification / Open</span>
       </div>
     </div>
     <div class="item-meta">
@@ -990,18 +989,18 @@ footer{
           <li><strong>2. Early-trial un-ZUPTed drift on the planted foot:</strong> On <code>T13 r2 b2</code>, right foot goes <strong>2.24 s without a ZUPT footfall</strong> (<code>-0.96 s → +1.28 s</code>), causing step 1–2 lengths to skew (<code>0.41 m, 0.05 m, 1.26 m, -0.10 m</code>) and step speeds to invert (<code>0.89 → 0.64 m/s</code>).</li>
         </ul>
       </div>
-      <div class="done-panel">
-        <h4>How We Addressed It — Implemented Opt-In &amp; Real-Data A/B Verified (Batch 2)</h4>
+      <div class="fix-panel">
+        <h4>Where Things Stand — Honest Assessment</h4>
         <ol>
-          <li>Implemented the guarded two-tier slow-initiation look-back in <code>snug_start()</code> (<code>src/stride_imu/inertial.py</code>), allowing an opposite-foot slow first swing (<code>[init_high, 0.90) m/s</code>) with real forward displacement to pull <code>g</code> back.</li>
-          <li><strong>Real-data A/B discovery on all 189 bouts of <code>s07_s08</code>:</strong> Turning <code>init_high = 0.55 m/s</code> on globally pulled <strong>19/189 clean bouts</strong> <code>−0.66..−0.98 s</code> backward onto slow pre-walk drift/weight-shifts with <strong>0 steps gained</strong> and shorter <code>walked_m</code> (<code>−0.12..−0.37 m</code>).</li>
-          <li><strong>Final decision:</strong> Set <code>DEFAULT_INIT_FOOTSPEED_HIGH = 0.0</code> (<strong>OFF by default</strong>) so clean sessions suffer zero regressions, while keeping the feature available opt-in via <code>init_high=</code> for slow-start cases (6 unit tests in <code>tests/test_batch2_step_timing.py</code>).</li>
+          <li><strong>We do not yet know a clean automatic fix for this.</strong> Slow first steps look almost identical in foot speed (0.55–0.85 m/s) to normal pre-walk weight shifts, box handling, and early integration drift.</li>
+          <li><strong>What we tried (and turned back off):</strong> We added a lower-threshold check inside <code>snug_start()</code> looking for a softer opposite-foot swing (0.55–0.90 m/s) just before the main walk. Testing it across all 189 bouts of <code>s07_s08</code> showed it did more harm than good: it mistakenly pulled <strong>19/189 clean walks</strong> backward by <code>0.66–0.98 s</code> onto pre-walk drift, gaining <strong>0 real steps</strong> and shortening <code>walked_m</code> by <code>0.12–0.37 m</code>.</li>
+          <li><strong>Current recommendation:</strong> Keep that lower-threshold check <strong>OFF by default</strong> so normal trials stay clean. For now, handle the occasional missed first step manually in G2 (drag the start) until a better signal/rule is found.</li>
         </ol>
       </div>
     </div>
     <figure class="fig-card">
-      <img src="2026-11-29_work_items_figures/item_14.png" loading="lazy" alt="Item #14 before/after verification figure">
-      <figcaption><span class="fig-hint">click to zoom</span><strong>Real-data A/B on s07_s08 explaining why slow-start look-back is opt-in (OFF by default):</strong> turning <code>init_high=0.55</code> on globally pulled 19/189 clean bouts (e.g. <code>T11 r1 b1</code>, left) onto pre-walk drift with 0 steps gained and <code>−0.12..−0.37 m</code> lost <code>walked_m</code> (right).</figcaption>
+      <img src="2026-11-29_work_items_figures/item_14.png" loading="lazy" alt="Item #14 diagnostic figure">
+      <figcaption><span class="fig-hint">click to zoom</span><strong>Why we turned the lower-threshold detector back off (189-bout test on <code>s07_s08</code>):</strong> lowering the first-step threshold to 0.55 m/s pulled 19/189 clean walks (e.g. <code>T11 r1 b1</code>, left) backward onto pre-walk drift with 0 steps gained and <code>0.12–0.37 m</code> lost distance (right).</figcaption>
     </figure>
   </article>
 
@@ -1448,7 +1447,7 @@ footer{
       <ul>
         <li>Kept standard gyro+accel footfall detection untouched globally; added opt-in per-foot <code>FOOTFALL_OVERRIDES</code> for loose shoe sensors like <code>s06</code>'s right foot (#10).</li>
         <li>Exported <code>n_steps</code>, <code>n_same_foot_skips</code>, and <code>step_speed_chop_mps</code> QC columns (#11).</li>
-        <li>Built an optional slow first-step detector in <code>snug_start()</code>, kept OFF by default because testing on <code>s07_s08</code> showed global use pulled 19 clean walks onto pre-walk drift (#14).</li>
+        <li>Tried a lower-threshold first-step detector in <code>snug_start()</code>, but left it OFF by default — testing on <code>s07_s08</code> showed it hurt 19/189 clean walks; we do not yet have a clean automatic fix (#14, open).</li>
       </ul>
     </div>
     <div class="batch" style="--b:var(--accent)">
