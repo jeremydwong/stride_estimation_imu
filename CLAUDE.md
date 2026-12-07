@@ -1398,3 +1398,33 @@ User-directed ("do both"). All three in the shared engine/pipeline:
 - **Notebook & Tests:** Wired all Batch 3 knobs into `notebooks/demo_brock_s07_s08_auto.ipynb`
   (Cells 2, 4, 8, 19); **106/106** unit tests passing (`test_batch3_early_stop.py` +
   `test_batch3_alignment_heading.py`).
+
+### 2026-12-07 (later) — Batch 4 (#4, #2, #1), synced notebooks & 15/15 report figures
+
+- **#4 Bad-trial exclusion QC (`scoring.exclude()`, `qc_status`, `qc_note`):**
+  - Extended `save_manual_windows()` and `apply_manual_rescore()` with backward-compatible
+    `action` (`rescore | unmatch | exclude`) and `note` columns; added
+    `ManualScoring.exclude(trial, rep, person, reason='')` (wired to G4 `EXCLUDE`).
+  - Preserves all 192 placeholder rows with condition & participant metadata intact, clears
+    outcomes to `NaN`/`pd.NA`, sets `qc_status` (`ok | manual_rescored | missed | excluded`)
+    and `qc_note`, and omits `excluded` bouts from `export_step_and_trajectory_tables()`.
+- **#2 G3 per-walk resetting excursion (`_resetting_horizontal_excursion()`):**
+  - `_RescoreFigure.set_window()` now resets each foot's horizontal reference `P_ref = P[t, :2]`
+    at every sustained both-feet-still rest plateau (`Vm < 0.25 m/s` for `>= 0.75 s`),
+    eliminating multi-minute yaw-drift divergence so both feet climb cleanly from `0 m` to
+    the walk distance.
+- **#1 G3 bounding windows for missed trials (`_rescore_window()`):**
+  - Instead of guessing an extrapolated neighbor offset, missed trials in `manual_correct()`
+    now anchor directly to bounding known trials: `[0.0, next_stop + pad_s]` before the first
+    matched bout (Trial 1 on `s07_s08` opens `[0, 931.1] s`, ~12 s for 4 feet),
+    `[prev_start - pad_s, duration_s]` after the last matched bout, and
+    `[prev_start - pad_s, next_stop + pad_s]` between two matched trials.
+- **Student-friendly notebooks & report:**
+  - Streamlined Cell 2 of `notebooks/demo_brock_s07_s08_auto.ipynb` into clear
+    `EDIT HERE 1/4` + compact `OPTIONAL SESSION FIXES` + defaults below, wired `EXCLUDE` in
+    G4 and `FOOTFALL_OVERRIDES` persistence across Cell 16/19 reloads, and synced
+    `notebooks/demo_brock_s05_s06_auto.ipynb` to the exact same template (with
+    `FOOTFALL_OVERRIDES = {'right_foot_b': {'W_FF': 60, 'A_FF': 2.0}}`).
+  - Updated `reports/2026-11-29_work_items_report.html` to **15/15 Done** with real-data
+    before/after figures in `reports/2026-11-29_work_items_figures/`.
+  - **Tests:** **118/118** passing (`test_batch4_manual_qc.py` added).

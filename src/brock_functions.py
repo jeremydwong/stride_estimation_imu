@@ -2101,6 +2101,8 @@ def export_step_and_trajectory_tables(feet, aligned, out_dir, session_tag,
 
     if period is not None:
         has_win = df['start_s'].notna() & df['stop_s'].notna()
+        if 'qc_status' in df.columns:
+            has_win = has_win & df['qc_status'].fillna('').astype(str).str.lower().ne('excluded')
         for _, row in df[has_win].iterrows():
             start_s, stop_s = float(row['start_s']), float(row['stop_s'])
             if not (np.isfinite(start_s) and np.isfinite(stop_s)):
@@ -2765,30 +2767,68 @@ def save_trial_figures(feet, aligned, session_tag, out_dir=None,
 def save_manual_windows(csv_path, records):
     """Upsert edits by trial/rep/person; preserve other windows, atomically.
 
-    Both editors, ManualScoring.set_window() and .unmatch() use this shared
-    file format: trial, rep, person (a/b), start_s, stop_s in session seconds.
-    A record with BOTH start_s and stop_s empty/NaN means "this bout did not
-    happen" (unmatch: the aligned row becomes a missed bout). Existing
-    append-only histories are collapsed to their latest entries on the next
-    save.
+    Both editors, ManualScoring.set_window(), .unmatch(), and .exclude() use
+    this shared file format: trial, rep, person (a/b), start_s, stop_s in
+    session seconds, plus optional `action` ('rescore' | 'unmatch' | 'exclude')
+    and `note` (free-text QC reason). A record with BOTH start_s and stop_s
+    empty/NaN means "this bout did not happen" (unmatch) or "scientifically
+    excluded" (action='exclude'). Backward-compatible with legacy 5-column
+    rescore CSVs. Existing append-only histories are collapsed to their latest
+    entries on the next save.
     """
     import tempfile
-    columns = ['trial', 'rep', 'person', 'start_s', 'stop_s']
-    updates = pd.DataFrame(records, columns=columns)
-    if updates.empty:
+    base_cols = ['trial', 'rep', 'person', 'start_s', 'stop_s']
+    all_cols = base_cols + ['action', 'note']
+    raw = pd.DataFrame(records)
+    if raw.empty:
         return
-    t = updates[['start_s', 'stop_s']].to_numpy(float)
+    for col in base_cols:
+        if col not in raw.columns:
+            raw[col] = np.nan
+    has_extra_in = ('action' in raw.columns) or ('note' in raw.columns)
+    t = raw[['start_s', 'stop_s']].to_numpy(float)
     no_bout = np.isnan(t).all(axis=1)
     finite = np.isfinite(t).all(axis=1)
-    if not (updates['person'].isin(['a', 'b']).all()
-            and updates['rep'].isin([1, 2]).all()
+    if not (raw['person'].isin(['a', 'b']).all()
+            and raw['rep'].isin([1, 2]).all()
             and (no_bout | finite).all()
-            and (updates.start_s[finite] >= 0).all()
-            and (updates.stop_s[finite] > updates.start_s[finite]).all()):
+            and (raw.start_s[finite] >= 0).all()
+            and (raw.stop_s[finite] > raw.start_s[finite]).all()):
         raise ValueError('Manual windows require person a/b, rep 1/2, and '
-                         '0 <= start < stop (or BOTH empty = no bout)')
-    old = pd.read_csv(csv_path) if os.path.exists(csv_path) else pd.DataFrame(columns=columns)
-    merged = (pd.concat([old, updates], ignore_index=True) if len(old) else updates
+                         '0 <= start < stop (or BOTH empty = no bout/exclude)')
+    if 'action' in raw.columns:
+        act = raw['action'].fillna('').astype(str).str.strip().str.lower()
+        default_act = np.where(no_bout, 'unmatch', 'rescore')
+        act = np.where(act == '', default_act, act)
+        valid_act = {'rescore', 'unmatch', 'exclude'}
+        if not set(act).issubset(valid_act):
+            raise ValueError(f"action must be one of {sorted(valid_act)}")
+        if np.any((act == 'rescore') & no_bout) or np.any((act != 'rescore') & finite):
+            raise ValueError("action='rescore' requires finite start_s/stop_s; "
+                             "'unmatch'/'exclude' require empty start_s/stop_s")
+        raw['action'] = act
+    else:
+        raw['action'] = np.where(no_bout, 'unmatch', 'rescore')
+    if 'note' in raw.columns:
+        raw['note'] = raw['note'].fillna('').astype(str)
+    else:
+        raw['note'] = ''
+
+    old = pd.read_csv(csv_path) if os.path.exists(csv_path) else pd.DataFrame(columns=base_cols)
+    has_extra_old = ('action' in old.columns) or ('note' in old.columns)
+    use_extra = has_extra_in or has_extra_old
+    if use_extra:
+        if len(old):
+            if 'action' not in old.columns:
+                ot = old[['start_s', 'stop_s']].to_numpy(float)
+                old['action'] = np.where(np.isnan(ot).all(axis=1), 'unmatch', 'rescore')
+            if 'note' not in old.columns:
+                old['note'] = ''
+        cols = all_cols
+    else:
+        cols = base_cols
+    updates = raw[cols].copy()
+    merged = (pd.concat([old[cols], updates], ignore_index=True) if len(old) else updates
               ).drop_duplicates(['trial', 'rep', 'person'], keep='last'
               ).sort_values(['trial', 'rep', 'person'])
     folder = os.path.dirname(os.path.abspath(csv_path))
@@ -3555,6 +3595,115 @@ def ensure_interactive_backend():
     return 'script'
 
 
+def _resetting_horizontal_excursion(trajs, period, vm_thr=0.25, quiet_s=0.75):
+    """Per-walk horizontal excursion resetting to 0 m at sustained rest plateaus.
+
+    `trajs` is a dict `{label: FootTrajectory}` for ONE person's foot IMU(s).
+    A rest plateau is any contiguous run >= `quiet_s` where ALL available feet
+    of that person have speed `Vm < vm_thr`. Resetting each foot's reference
+    point `P_ref = P[t, :2]` at every rest plateau prevents long-window yaw
+    drift from pulling left/right feet in opposite directions and lets every
+    walk climb cleanly from 0 m to its actual distance against the target line.
+    """
+    if not trajs:
+        return {}
+    n = min(len(tr.Vm) for tr in trajs.values())
+    if n == 0:
+        return {lab: np.zeros(0, float) for lab in trajs}
+    still = np.ones(n, dtype=bool)
+    for tr in trajs.values():
+        still &= (np.asarray(tr.Vm[:n], float) < vm_thr)
+    min_run = max(1, int(round(quiet_s / float(period))))
+    quiet = np.zeros(n, dtype=bool)
+    idx = 0
+    while idx < n:
+        if still[idx]:
+            end = idx + 1
+            while end < n and still[end]:
+                end += 1
+            if end - idx >= min_run:
+                quiet[idx:end] = True
+            idx = end
+        else:
+            idx += 1
+
+    out = {}
+    for lab, tr in trajs.items():
+        P = np.asarray(tr.P[:n, :2], float)
+        exc = np.zeros(n, float)
+        ref = P[0].copy()
+        for t_i in range(n):
+            if quiet[t_i]:
+                ref = P[t_i]
+                exc[t_i] = 0.0
+            else:
+                dx = P[t_i, 0] - ref[0]
+                dy = P[t_i, 1] - ref[1]
+                exc[t_i] = float(np.hypot(dx, dy))
+        out[lab] = exc
+    return out
+
+
+def _rescore_window(aligned, trial, rep, pad_s, neighbor_s, duration_s,
+                    typical=None):
+    """Choose the default G3 [lo_s, hi_s] window for `(trial, rep)`.
+
+    - When `(trial, rep)` already has at least one matched bout, spans its
+      bouts plus `max(pad_s, neighbor_s)` on each side.
+    - When ALL bouts of `(trial, rep)` are MISSED, anchors directly to the
+      bounding known trials in session order instead of guessing an
+      extrapolated offset:
+        * before the first matched bout (e.g. Trial 1): `[0.0, next_stop + pad_s]`
+          (all time from recording start through the first known trial);
+        * after the last matched bout (e.g. Trial 96): `[prev_start - pad_s, duration_s]`
+          (from the last known trial to recording end);
+        * between two matched trials: `[prev_start - pad_s, next_stop + pad_s]`
+          (showing both neighboring known trials labeled around the gap).
+    """
+    a = aligned.reset_index(drop=True)
+    group = a[(a['trial'] == trial) & (a['rep'] == rep)]
+    matched_row = a['start_s'].notna() & a['stop_s'].notna()
+    g_has_match = bool((group['start_s'].notna() & group['stop_s'].notna()).any())
+
+    if g_has_match:
+        typ = (float(typical) if typical is not None and np.isfinite(typical)
+               else float(np.nanmedian((a['stop_s'] - a['start_s']).to_numpy(float))))
+        if not np.isfinite(typ):
+            typ = 6.0
+        est_t = group['_est_t'].to_numpy(float) if '_est_t' in group else np.full(len(group), np.nan)
+        lo = float(np.nanmin(np.r_[group['start_s'].to_numpy(float), est_t - typ]))
+        hi = float(np.nanmax(np.r_[group['stop_s'].to_numpy(float), est_t + typ]))
+        margin = max(float(pad_s), float(neighbor_s))
+        return max(0.0, lo - margin), min(float(duration_s), hi + margin)
+
+    # All bouts of this (trial, rep) are missed: anchor to bounding known trials
+    if not matched_row.any():
+        return 0.0, float(duration_s)
+
+    g_first = int(group.index[0])
+    g_last = int(group.index[-1])
+    prev_m = a.loc[:g_first - 1][matched_row.loc[:g_first - 1]] if g_first > 0 else a.iloc[0:0]
+    next_m = a.loc[g_last + 1:][matched_row.loc[g_last + 1:]] if g_last + 1 < len(a) else a.iloc[0:0]
+
+    if len(prev_m):
+        pt, pr = int(prev_m.iloc[-1]['trial']), int(prev_m.iloc[-1]['rep'])
+        p_grp = a[(a['trial'] == pt) & (a['rep'] == pr) & matched_row]
+        win_lo = max(0.0, float(p_grp['start_s'].min()) - float(pad_s))
+    else:
+        win_lo = 0.0   # missed before first known bout (e.g. Trial 1): all prior time
+
+    if len(next_m):
+        nt, nr = int(next_m.iloc[0]['trial']), int(next_m.iloc[0]['rep'])
+        n_grp = a[(a['trial'] == nt) & (a['rep'] == nr) & matched_row]
+        win_hi = min(float(duration_s), float(n_grp['stop_s'].max()) + float(pad_s))
+    else:
+        win_hi = float(duration_s)   # missed after last known bout: all trailing time
+
+    if win_hi <= win_lo:
+        return 0.0, float(duration_s)
+    return win_lo, win_hi
+
+
 class _RescoreFigure:
     """One (trial, rep) inspection figure with click-to-rescore state.
 
@@ -3613,6 +3762,7 @@ class _RescoreFigure:
         for ax in self.axes:
             ax.clear()
         self.spans = {}                        # cleared with the axes
+        by_person = {}
         for label, rec in sorted(self.feet.items()):
             person = label.rsplit('_', 1)[-1]
             color = self.SUBJECT_COLOR.get(person, '0.5')
@@ -3625,18 +3775,22 @@ class _RescoreFigure:
                                                 self.period)
                 self.axes[1].plot(t[::k], traj.Vm[::k], lw=0.8, color=color,
                                   ls=ls)
-                self.axes[2].plot(
-                    t[::k], np.linalg.norm(traj.P[::k, :2] - traj.P[0, :2],
-                                           axis=1),
-                    lw=0.8, color=color, ls=ls)
+                by_person.setdefault(person, {})[label] = traj
             except Exception as e:
                 self.axes[1].text(0.01, 0.9,
                                   f'{label}: mechanization failed ({e})',
                                   transform=self.axes[1].transAxes, fontsize=7)
+        for person, p_trajs in sorted(by_person.items()):
+            color = self.SUBJECT_COLOR.get(person, '0.5')
+            excs = _resetting_horizontal_excursion(p_trajs, self.period)
+            for label, exc in sorted(excs.items()):
+                ls = '-' if label.startswith('left') else '--'
+                self.axes[2].plot(t[:len(exc):k], exc[::k], lw=0.8,
+                                  color=color, ls=ls)
         self.axes[0].set_ylabel('raw |A| [m/s²]')
         self.axes[0].legend(fontsize=7, ncol=4, loc='upper right')
         self.axes[1].set_ylabel('foot speed [m/s]')
-        self.axes[2].set_ylabel('horiz. excursion [m]')
+        self.axes[2].set_ylabel('walk excursion [m]\n(resets at rest)')
         self.axes[2].set_xlabel('session time [s]')
         self.axes[0].set_xlim(self.window)
         self._draw_context()
@@ -3866,10 +4020,10 @@ def manual_correct(feet, aligned, trials, out_csv='brock_manual_rescore.csv',
             win = [row['start_s'], row['stop_s']]
             if person in ('a', 'b'):
                 rows[person] = win
-        lo = np.nanmin(np.r_[group['start_s'].to_numpy(float),
-                             group['_est_t'].to_numpy(float) - typical])
-        hi = np.nanmax(np.r_[group['stop_s'].to_numpy(float),
-                             group['_est_t'].to_numpy(float) + typical])
+        duration_s = n_samples * period
+        win_lo, win_hi = _rescore_window(
+            aligned, trial, rep, pad_s=pad_s, neighbor_s=neighbor_s,
+            duration_s=duration_s, typical=typical)
 
         # built under ioff() and displayed explicitly at the end: relying on
         # ipympl auto-show fails when the backend was switched mid-cell (the
@@ -3896,8 +4050,7 @@ def manual_correct(feet, aligned, trials, out_csv='brock_manual_rescore.csv',
         }
         ctrl = _RescoreFigure(fig, list(axes), trial, rep, rows, out_csv,
                               session_tag, feet, period, n_samples,
-                              window=(lo - max(pad_s, neighbor_s),
-                                      hi + max(pad_s, neighbor_s)),
+                              window=(win_lo, win_hi),
                               plot_every=plot_every, context=context,
                               resnug=resnug)
         # buttons + window text fields along the bottom
@@ -3947,6 +4100,9 @@ def apply_manual_rescore(aligned, csv_path):
     """
     aligned = _upgrade_columns(aligned)
     aligned['manual'] = False
+    has_win = aligned['start_s'].notna() & aligned['stop_s'].notna()
+    aligned['qc_status'] = np.where(has_win, 'ok', 'missed')
+    aligned['qc_note'] = ''
     if not os.path.exists(csv_path):
         return aligned
     fixes = pd.read_csv(csv_path).drop_duplicates(
@@ -3965,14 +4121,21 @@ def apply_manual_rescore(aligned, csv_path):
                   f"{fx['person']}: no matching aligned row - ignored")
             continue
         i = idx[0]
+        raw_action = fx.get('action') if hasattr(fx, 'get') else None
+        action = (str(raw_action).strip().lower()
+                  if raw_action is not None and pd.notna(raw_action) else '')
+        raw_note = fx.get('note') if hasattr(fx, 'get') else None
+        note = (str(raw_note).strip()
+                if raw_note is not None and pd.notna(raw_note) else '')
         if pd.isna(fx['start_s']) and pd.isna(fx['stop_s']):
-            # "this bout did not happen": back to a MISSED bout. Everything
-            # measured from the (wrong) snip goes; the person label stays so
-            # the row can be addressed again.
+            # "this bout did not happen" (unmatch) or scientifically invalid
+            # (exclude): keep the placeholder row (preserving condition &
+            # participant IDs), clear all outcome columns to NaN / pd.NA.
             for col in ('snip', 'start_s', 'stop_s', 'duration_s',
                         'align_max_m', 'align_error_m', 'reaction_s',
                         'gait_start_s', 'gait_end_s', 'gait_duration_s',
                         'end_extended_s', 'walked_m', 'walked_error_m',
+                        'n_steps', 'n_same_foot_skips', 'step_speed_chop_mps',
                         'heading_dev_deg'):
                 if col in aligned:
                     aligned.loc[i, col] = np.nan
@@ -3983,12 +4146,17 @@ def apply_manual_rescore(aligned, csv_path):
                 if col in aligned:
                     aligned.loc[i, col] = pd.NA
             aligned.loc[i, 'manual'] = True
+            aligned.loc[i, 'qc_status'] = ('excluded' if action == 'exclude'
+                                           else 'missed')
+            aligned.loc[i, 'qc_note'] = note
             if pd.isna(aligned.loc[i, 'walker']) or str(aligned.loc[i, 'walker']) == '':
                 aligned.loc[i, 'walker'] = f"manual_{fx['person']}"
             continue
         aligned.loc[i, ['start_s', 'stop_s']] = fx['start_s'], fx['stop_s']
         aligned.loc[i, 'duration_s'] = fx['stop_s'] - fx['start_s']
         aligned.loc[i, 'manual'] = True
+        aligned.loc[i, 'qc_status'] = 'manual_rescored'
+        aligned.loc[i, 'qc_note'] = note
         if pd.isna(aligned.loc[i, 'walker']) or str(aligned.loc[i, 'walker']) == '':
             aligned.loc[i, 'walker'] = f"manual_{fx['person']}"
     return aligned
@@ -4128,6 +4296,10 @@ def manual_changes(auto_aligned, corrected):
         out['walked_change_m'] = out['walked_m'] - out['automatic_walked_m']
     if 'stop_found' in corrected:
         out['stop_found'] = corrected.loc[out.index, 'stop_found']
+    if 'qc_status' in corrected:
+        out['qc_status'] = corrected.loc[out.index, 'qc_status']
+    if 'qc_note' in corrected:
+        out['qc_note'] = corrected.loc[out.index, 'qc_note']
     return out
 
 
@@ -4325,8 +4497,14 @@ class ManualScoring:
             return None
         r = c[sel].iloc[0]
         if pd.isna(r['start_s']):
-            print(f'{verb} trial {trial} rep {rep} person {person.upper()}: '
-                  f'now a MISSED bout (no window)')
+            if str(r.get('qc_status', '')) == 'excluded':
+                note = str(r.get('qc_note', '') or '').strip()
+                suffix = f" ({note})" if note else ''
+                print(f'{verb} trial {trial} rep {rep} person {person.upper()}: '
+                      f'EXCLUDED{suffix} (placeholder kept, outcomes NaN)')
+            else:
+                print(f'{verb} trial {trial} rep {rep} person {person.upper()}: '
+                      f'now a MISSED bout (no window)')
         else:
             print(f'{verb} trial {trial} rep {rep} person {person.upper()}: '
                   f"window {r['start_s']:.2f}-{r['stop_s']:.2f} s -> walked "
@@ -4364,14 +4542,30 @@ class ManualScoring:
     def unmatch(self, trial, rep, person):
         """Declare that this bout did NOT happen (or that the alignment
         attached the wrong walk to it): it becomes a missed bout - window,
-        distances and gait timing cleared, `manual` = True. Undo with
-        clear([(trial, rep)]) or by set_window()."""
+        distances and gait timing cleared, `manual` = True, `qc_status` = 'missed'.
+        Undo with clear([(trial, rep)]) or by set_window()."""
         trial, rep, person = self._check_bout(trial, rep, person)
         self.close_editors()
         save_manual_windows(self.rescore_csv, [dict(
-            trial=trial, rep=rep, person=person, start_s=np.nan, stop_s=np.nan)])
+            trial=trial, rep=rep, person=person, start_s=np.nan, stop_s=np.nan,
+            action='unmatch', note='')])
         self.sync(trials=[trial])
         return self._report(trial, rep, person, 'unmatched')
+
+    def exclude(self, trial, rep, person, reason=''):
+        """Throw out a scientifically invalid bout (e.g. dropped box, protocol
+        error). Keeps the placeholder row in the 192-row CSV (preserving
+        condition & participant columns for balanced models and audit counts),
+        clears all outcome metrics to NaN, sets `qc_status = 'excluded'` and
+        `qc_note = reason`, and omits the bout from `_steps.csv` / `_trajectories`.
+        Undo with clear([(trial, rep)]) or by set_window()."""
+        trial, rep, person = self._check_bout(trial, rep, person)
+        self.close_editors()
+        save_manual_windows(self.rescore_csv, [dict(
+            trial=trial, rep=rep, person=person, start_s=np.nan, stop_s=np.nan,
+            action='exclude', note=str(reason or '').strip())])
+        self.sync(trials=[trial])
+        return self._report(trial, rep, person, 'excluded')
 
     def clear(self, pairs):
         """Delete the saved corrections of these (trial, rep) pairs (bare

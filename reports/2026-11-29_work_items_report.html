@@ -400,31 +400,31 @@ footer{
   </div>
   <h1>Spreadsheet Work Items: Resolution Status &amp; Before/After Figures</h1>
   <p class="lead">
-    All <strong>15 work items</strong> from the <code>Nov11_2026</code> sheet (<a href="https://docs.google.com/spreadsheets/d/14-AXvfGZhnPphP4bS5XE32H-ImI6txmU/edit?usp=sharing" target="_blank" rel="noopener">source spreadsheet</a>). <strong>12 of 15 items (Batches 1–3) are implemented, verified on real <code>s07_s08</code> and <code>s05_s06</code> recordings, and pushed to <code>main @ a0e7b42</code></strong> (106/106 unit tests passing); <strong>3 items (Batch 4: <code>#4</code>, <code>#2</code>, <code>#1</code>)</strong> remain pending review. Every item below includes a real-data <strong>before/after</strong> (or preview) figure — click any figure to zoom full-size.
+    All <strong>15 work items</strong> from the <code>Nov11_2026</code> sheet (<a href="https://docs.google.com/spreadsheets/d/14-AXvfGZhnPphP4bS5XE32H-ImI6txmU/edit?usp=sharing" target="_blank" rel="noopener">source spreadsheet</a>). <strong>All 15 of 15 items (Batches 1–4) are implemented, verified on real <code>s07_s08</code> and <code>s05_s06</code> recordings, and wired into both session notebooks</strong> (118/118 unit tests passing). Every item below includes a real-data <strong>before/after</strong> (or preview) figure — click any figure to zoom full-size.
   </p>
 </header>
 
 <section>
   <div class="kpis">
     <div class="kpi" style="--k:var(--accent)">
-      <span class="lbl">Completed (Batches 1–3)</span>
-      <span class="val">12 / 15</span>
-      <span class="sub">#6, #8, #15, #12, #13, #3 · #10, #11, #14 · #9, #5, #7</span>
+      <span class="lbl">Completed (Batches 1–4)</span>
+      <span class="val">15 / 15</span>
+      <span class="sub">All 4 batches implemented &amp; verified</span>
     </div>
     <div class="kpi" style="--k:var(--p-medhigh)">
-      <span class="lbl">Pending Review (Batch 4)</span>
-      <span class="val">3 / 15</span>
-      <span class="sub">#4 (exclude QC), #2 (G3 excursion), #1 (Trial 1 G3)</span>
+      <span class="lbl">Remaining Open</span>
+      <span class="val">0 / 15</span>
+      <span class="sub">s07_s08 &amp; s05_s06 notebooks synced</span>
     </div>
     <div class="kpi" style="--k:var(--p-med)">
       <span class="lbl">Automated Verification</span>
-      <span class="val">106 / 106</span>
+      <span class="val">118 / 118</span>
       <span class="sub">Unit tests + real s07_s08 &amp; s05_s06 checks</span>
     </div>
     <div class="kpi" style="--k:var(--p-lowmed)">
       <span class="lbl">Real-Data Figures</span>
       <span class="val">15 / 15</span>
-      <span class="sub">Before (b041365) vs After (a0e7b42) · click to zoom</span>
+      <span class="sub">Before (b041365) vs After (main) · click to zoom</span>
     </div>
   </div>
 </section>
@@ -445,8 +445,8 @@ footer{
       <p>Participants swap ends of the hallway between Rep 1 and Rep 2 (~180° opposite travel); an initial check that pooled reps averaged antipodal directions. Computed separately per <code>(foot, rep)</code> with <code>acc_tilt</code> gravity leveling, outbound azimuth on <code>s07_s08</code> has <strong><code>5.8°–15.4°</code> median |dev|</strong> across all 4 feet × 2 reps, catching real reversed/return bouts (<code>T45 r1 b2</code>, <code>T45 r2 b1</code>, <code>T8 r1 b2</code>) with <strong>0 false positives</strong> on both <code>s07_s08</code> and <code>s05_s06</code>.</p>
     </div>
     <div class="hl">
-      <strong>4. Overview &amp; start-snug clarity shipped (#12, #13, #3); Batch 4 ready for review (#4, #2, #1)</strong>
-      <p>Top overview strips now shade the exact post-algorithm <code>[gait_start_s, gait_end_s]</code> window with bold white-boxed participant labels (<code>s07</code>/<code>s08</code>) and subtle dashed raw-press overlays (#12, #13, #15), and every bout explicitly labels <code>Snug start</code> at <code>t=0</code> (#3). Remaining Batch 4 items (<code>#4</code>, <code>#2</code>, <code>#1</code>) include live real-data preview figures below.</p>
+      <strong>4. Overview, start-snug &amp; G3 manual-scoring UX shipped (#12, #13, #3, #4, #2, #1)</strong>
+      <p>Top overview strips shade the exact post-algorithm <code>[gait_start_s, gait_end_s]</code> window with bold white-boxed participant labels (#12, #13, #15), every bout labels <code>Snug start</code> at <code>t=0</code> (#3), G3 plots per-walk resetting excursion (#2) and opens all bounding time for missed trials (#1), and G4 supports <code>EXCLUDE</code> with <code>qc_status</code>/<code>qc_note</code> (#4).</p>
     </div>
   </div>
 </section>
@@ -455,8 +455,8 @@ footer{
   <h2>Priority-Sorted Master Index</h2>
   <div class="filters" role="group" aria-label="Filter items by status or priority">
     <button class="fbtn active" data-filter="all" type="button">All (15)</button>
-    <button class="fbtn" data-filter="status:done" type="button">Done (12)</button>
-    <button class="fbtn" data-filter="status:pending" type="button">Pending Batch 4 (3)</button>
+    <button class="fbtn" data-filter="status:done" type="button">Done (15)</button>
+    <button class="fbtn" data-filter="status:pending" type="button">Pending (0)</button>
     <button class="fbtn" data-filter="high" type="button">High (2)</button>
     <button class="fbtn" data-filter="medhigh" type="button">Med-High (2)</button>
     <button class="fbtn" data-filter="med" type="button">Med (7)</button>
@@ -516,20 +516,20 @@ footer{
           <td class="num">#12</td>
           <td><span class="tag ok">Done · Batch 1</span> Overview shades post-algorithm <code>[gait_start_s, gait_end_s]</code> + dashed raw press</td>
         </tr>
-        <tr data-tier="med" data-status="pending">
+        <tr data-tier="med" data-status="done">
           <td><span class="chip med">Med</span></td>
           <td class="num">#2</td>
-          <td><span class="tag warn">Pending · Batch 4</span> Proposed per-walk resetting excursion in G3 (preview figure below)</td>
+          <td><span class="tag ok">Done · Batch 4</span> <code>_resetting_horizontal_excursion()</code> resets at ≥0.75 s rest plateaus in G3</td>
         </tr>
         <tr data-tier="med" data-status="done">
           <td><span class="chip med">Med</span></td>
           <td class="num">#3</td>
           <td><span class="tag ok">Done · Batch 1</span> Verified 189/189 snugged; explicit <code>Snug start</code> label + status box text</td>
         </tr>
-        <tr data-tier="med" data-status="pending">
+        <tr data-tier="med" data-status="done">
           <td><span class="chip med">Med</span></td>
           <td class="num">#4</td>
-          <td><span class="tag warn">Pending · Batch 4</span> Proposed <code>scoring.exclude()</code> + <code>qc_status</code>/<code>qc_note</code> (preview below)</td>
+          <td><span class="tag ok">Done · Batch 4</span> <code>scoring.exclude()</code> &amp; G4 <code>EXCLUDE</code> keep placeholder row + <code>qc_status</code>/<code>qc_note</code></td>
         </tr>
         <tr data-tier="lowmed" data-status="done">
           <td><span class="chip lowmed">Low-Med</span></td>
@@ -541,10 +541,10 @@ footer{
           <td class="num">#11</td>
           <td><span class="tag ok">Done · Batch 2</span> Documented footfall-to-step pipeline + exported <code>step_speed_chop_mps</code> QC cols</td>
         </tr>
-        <tr data-tier="low" data-status="pending">
+        <tr data-tier="low" data-status="done">
           <td><span class="chip low">Low</span></td>
           <td class="num">#1</td>
-          <td><span class="tag warn">Pending · Batch 4</span> Proposed auto-widen G3 to ≥180 s for edge missed trials (preview below)</td>
+          <td><span class="tag ok">Done · Batch 4</span> <code>_rescore_window()</code> opens all prior/trailing/between time anchored to known trials</td>
         </tr>
         <tr data-tier="low" data-status="done">
           <td><span class="chip low">Low</span></td>
@@ -1007,14 +1007,14 @@ footer{
   </article>
 
   <!-- ITEM 2 -->
-  <article class="item" id="item-2" data-tier="med" style="--c:var(--p-med)" data-status="pending">
+  <article class="item" id="item-2" data-tier="med" style="--c:var(--p-med)" data-status="done">
     <div class="item-head">
       <div class="item-title">
         <span class="item-id">#2</span>
         <h3>G3 Horizontal Excursion Plot: L/R Feet Moving in Opposite Directions</h3>
       </div>
       <div>
-        <span class="tag warn">Pending · Batch 4</span>
+        <span class="tag ok">Done · Batch 4</span>
         <span class="chip med">Med</span>
         <span class="tag">Clarification / Fix</span>
         <span class="tag ok">Quick (~45 min)</span>
@@ -1036,24 +1036,18 @@ footer{
           <li>This also breaks comparison against the dashed <code>target X m</code> line (on <code>T1 r2</code>, both feet already sit at ~11 m before the 5 m walk starts!).</li>
         </ul>
       </div>
-      <div class="fix-panel">
-        <h4>Proposed Fix</h4>
+      <div class="done-panel">
+        <h4>How We Addressed It — Implemented &amp; Verified (Batch 4)</h4>
         <ol>
-          <li>Replace <code>‖P(t) − P(0)‖</code> in <code>_RescoreFigure.set_window()</code> (<code>line 2644</code>) with <strong>per-walk resetting excursion</strong>: detect sustained both-feet-still rest intervals for each person (<code>|gyro| &lt; 0.35 rad/s</code> for <code>&ge; 0.75 s</code>, same rule as <code>infer_stop_from_quiet</code>), and reset each foot's reference point <code>P_ref = P[t]</code> at every rest plateau.</li>
-          <li><strong>Why this is vastly better:</strong>
-            <ul>
-              <li>Every walk starts cleanly at <code>0 m</code> and rises <strong>strictly upward (+)</strong> for both left and right feet together.</li>
-              <li>Peak height of every walk reads directly against the dashed <code>target X m</code> reference line (e.g. a 5 m walk peaks at ~5 m regardless of what happened 90 s earlier!).</li>
-              <li>Completely immune to 2-minute single-foot yaw drift across wide G3 windows.</li>
-            </ul>
-          </li>
-          <li>Update y-axis label to <code>walk excursion [m] (resets at rest)</code>.</li>
+          <li>Added <code>_resetting_horizontal_excursion(trajs, period, vm_thr=0.25, quiet_s=0.75)</code> in <code>src/brock_functions.py</code> and wired it into <code>_RescoreFigure.set_window()</code> (G3).</li>
+          <li>Detects sustained both-feet-still rest plateaus (<code>Vm &lt; 0.25 m/s</code> for <code>&ge; 0.75 s</code>) per person and resets each foot's reference point <code>P_ref = P[t, :2]</code> at every rest plateau.</li>
+          <li>Every walk now starts at <code>0 m</code> and climbs strictly upward for both left and right feet together against the dashed <code>target X m</code> line, immune to multi-minute yaw drift (y-axis updated to <code>walk excursion [m] (resets at rest)</code>).</li>
         </ol>
       </div>
     </div>
     <figure class="fig-card">
       <img src="2026-11-29_work_items_figures/item_02.png" loading="lazy" alt="Item #2 before/after verification figure">
-      <figcaption><span class="fig-hint">click to zoom</span><strong>Batch 4 preview on real s07_s08 Trial 1 Rep 1 (Person B / s08):</strong> current G3 unsigned <code>‖P(t) − P(0)‖</code> (top) drifts via yaw so L &amp; R diverge; proposed per-walk resetting excursion (bottom) resets at ≥0.75 s rest plateaus so both feet climb together cleanly to ~5.0 m.</figcaption>
+      <figcaption><span class="fig-hint">click to zoom</span><strong>Before (b041365) vs After (main) on real s07_s08 Trial 1 Rep 1 (Person B / s08):</strong> raw unsigned <code>‖P(t) − P(0)‖</code> (top) drifts via yaw so L &amp; R diverge; <code>_resetting_horizontal_excursion()</code> (bottom) resets at ≥0.75 s rest plateaus so both feet track cleanly together to ~5.0 m.</figcaption>
     </figure>
   </article>
 
@@ -1103,14 +1097,14 @@ footer{
   </article>
 
   <!-- ITEM 4 -->
-  <article class="item" id="item-4" data-tier="med" style="--c:var(--p-med)" data-status="pending">
+  <article class="item" id="item-4" data-tier="med" style="--c:var(--p-med)" data-status="done">
     <div class="item-head">
       <div class="item-title">
         <span class="item-id">#4</span>
         <h3>Standard Procedure for Throwing Out Bad Trials</h3>
       </div>
       <div>
-        <span class="tag warn">Pending · Batch 4</span>
+        <span class="tag ok">Done · Batch 4</span>
         <span class="chip med">Med</span>
         <span class="tag">Clarification / Workflow</span>
         <span class="tag ok">Quick/Med (~1 hr)</span>
@@ -1132,19 +1126,18 @@ footer{
           <li><strong>Gap:</strong> Right now <code>NaN</code> outcomes conflate <em>three different things</em>: (1) missing button presses (<code>missed</code>), (2) alignment mismatch cleared for re-scoring, and (3) <strong>scientifically invalid / excluded trials</strong> (e.g. participant dropped box, didn't hold box, tripped). There is no <code>qc_status</code> or <code>qc_note</code> reason column, and no one-click discard button in G2.</li>
         </ul>
       </div>
-      <div class="fix-panel">
-        <h4>Recommended Best Practice &amp; Proposed Fix</h4>
+      <div class="done-panel">
+        <h4>How We Addressed It — Implemented &amp; Verified (Batch 4)</h4>
         <ol>
-          <li><strong>Always keep placeholder rows with <code>NaN</code> outcomes</strong> (never delete rows from the 192-row table). This preserves factorial balance, makes exclusion counts auditable for manuscripts (e.g. "12/192 bouts excluded: 4 missing presses, 8 protocol errors"), and prevents silent join bugs.</li>
-          <li>Add optional <code>action</code> (<code>rescore | unmatch | exclude</code>) and <code>note</code> columns to <code>manual_rescore.csv</code> (backward-compatible: old 5-column CSVs default empty times to <code>unmatch</code>).</li>
-          <li>Add <code>scoring.exclude(trial, rep, person, reason='...')</code> (exposed in G4 as <code>EXCLUDE = [(2, 1, 'b', 'missed last step / bad trial')]</code>) plus an optional <strong>"exclude bout"</strong> button in G2.</li>
-          <li>Output <code>qc_status</code> (<code>'ok' | 'manual_rescored' | 'missed' | 'excluded'</code>) and <code>qc_note</code> in <code>manual_aligned.csv</code> (and omit <code>excluded</code>/<code>missed</code> rows from <code>_steps.csv</code> / <code>_trajectories</code>). Downstream R/Python scripts simply filter <code>qc_status.isin(['ok', 'manual_rescored'])</code>.</li>
+          <li><strong>Placeholder rows preserved (never deleted):</strong> Extended <code>save_manual_windows()</code> and <code>apply_manual_rescore()</code> with backward-compatible <code>action</code> (<code>rescore | unmatch | exclude</code>) and <code>note</code> columns.</li>
+          <li><strong>Clean exclusion API:</strong> Added <code>scoring.exclude(trial, rep, person, reason='...')</code> (exposed as <code>EXCLUDE = []</code> right next to <code>UNMATCH</code> in notebook G4). Clears all outcome metrics to <code>NaN</code>/<code>pd.NA</code> while keeping condition &amp; participant IDs intact, and sets <code>qc_status = 'excluded'</code> + <code>qc_note</code>.</li>
+          <li><strong>Clean downstream filtering:</strong> <code>apply_manual_rescore()</code> emits <code>qc_status</code> (<code>ok | manual_rescored | missed | excluded</code>) and <code>qc_note</code> on every row, and <code>export_step_and_trajectory_tables()</code> automatically omits <code>excluded</code>/<code>missed</code> bouts from <code>_steps.csv</code> &amp; <code>_trajectories.csv.gz</code>.</li>
         </ol>
       </div>
     </div>
     <figure class="fig-card">
       <img src="2026-11-29_work_items_figures/item_04.png" loading="lazy" alt="Item #4 before/after verification figure">
-      <figcaption><span class="fig-hint">click to zoom</span><strong>Batch 4 preview — explicit exclusion QC schema:</strong> keeping all 192 placeholder rows while adding <code>scoring.exclude(trial, rep, person, reason=...)</code>, <code>qc_status</code> (<code>ok | manual_rescored | missed | excluded</code>), and <code>qc_note</code> disambiguates excluded bad trials from missing button presses.</figcaption>
+      <figcaption><span class="fig-hint">click to zoom</span><strong>Before (b041365) vs After (main):</strong> <code>scoring.exclude()</code> and G4 <code>EXCLUDE</code> preserve all 192 placeholder rows while disambiguating <code>excluded</code> bad trials (with <code>qc_note</code>) from <code>missed</code> button presses and omitting them from step/trajectory exports.</figcaption>
     </figure>
   </article>
 </section>
@@ -1282,14 +1275,14 @@ footer{
   <h2><span class="chip low">Tier 5 · Low Priority</span> Edge-Case Tooling &amp; Visual Polish (2 items)</h2>
 
   <!-- ITEM 1 -->
-  <article class="item" id="item-1" data-tier="low" style="--c:var(--p-low)" data-status="pending">
+  <article class="item" id="item-1" data-tier="low" style="--c:var(--p-low)" data-status="done">
     <div class="item-head">
       <div class="item-title">
         <span class="item-id">#1</span>
         <h3>Using G3 to Find Trial 1 When Start/End Buttons Are Missing</h3>
       </div>
       <div>
-        <span class="tag warn">Pending · Batch 4</span>
+        <span class="tag ok">Done · Batch 4</span>
         <span class="chip low">Low (edge case)</span>
         <span class="tag">Feature / Clarification</span>
         <span class="tag ok">Quick/Med (~1 hr)</span>
@@ -1332,17 +1325,17 @@ footer{
       </div>
     </div>
 
-    <div class="fix-panel">
-      <h4>How to Do It Today + Proposed Code Improvement</h4>
-      <ol>
-        <li><strong>Works right now in G3 (zero code changes):</strong> Call <code>scoring.click([(1, 1)], neighbor_s=150)</code>, OR open G3 normally and type <code>from = 620</code>, <code>to = 885</code> into the bottom-right TextBoxes and press Enter. Then click <code>rescore A</code> (<code>747.7–753.2 s</code>) and <code>rescore B</code> (<code>767.2–772.3 s</code>) after confirming Pair 2 vs Pair 1 on video.</li>
-        <li><strong>Proposed automation in <code>manual_correct()</code> (<code>line 2913</code>):</strong> Detect when a requested missed trial sits <em>before the first matched bout</em> (or after the last) and automatically widen the backward window to <code>max(pad_s, neighbor_s, 180.0)</code> so Trial 1 is never clipped by default.</li>
-        <li><strong>Optional helper <code>find_missing_trial_candidates(feet, t_before_s, target_m, first_walker)</code>:</strong> Scans quiet-separated walks before <code>t_before_s</code>, pairs consecutive <code>(A, B)</code> walks matching <code>target_m ± 35%</code>, and marks them on G3 (paired with <a href="#item-2">#2</a>'s resetting excursion plot so 5 m walks jump out visually!).</li>
-      </ol>
-    </div>
+    <div class="done-panel">
+        <h4>How We Addressed It — Implemented &amp; Verified (Batch 4)</h4>
+        <ol>
+          <li>Added <code>_rescore_window(aligned, trial, rep, pad_s, neighbor_s, duration_s)</code> in <code>src/brock_functions.py</code> and wired it into <code>manual_correct()</code> (G3) — replacing the extrapolated neighbor guess for missed trials with exact bounding known trials:</li>
+          <li><strong>Before first matched bout (e.g. Trial 1):</strong> opens <code>[0.0, next_trial_stop + pad_s]</code> — all prior time from recording start through Trial 2 shaded &amp; labeled on the right (on <code>s07_s08</code>: <code>[0, 931.1] s</code>, mechanizes in ~12 s).</li>
+          <li><strong>After last matched bout / between two matched trials:</strong> opens <code>[prev_trial_start − pad_s, recording_end]</code> or <code>[prev_trial_start − pad_s, next_trial_stop + pad_s]</code>, always showing the neighboring known trials labeled around the gap. Paired with <a href="#item-2">#2</a>'s resetting excursion, wide windows have zero yaw-drift blowup.</li>
+        </ol>
+      </div>
     <figure class="fig-card">
       <img src="2026-11-29_work_items_figures/item_01.png" loading="lazy" alt="Item #1 before/after verification figure">
-      <figcaption><span class="fig-hint">click to zoom</span><strong>Batch 4 preview on real s07_s08 pre-Trial-2 data:</strong> current G3 left edge (<code>756.5 s</code>, red dashed line) clips Person A's outbound 5 m walk (<code>747.7–753.2 s</code>) by 9 s; auto-widening edge missed trials to ≥180 s exposes both candidate 5 m pairs (Pair 1 practice, Pair 2 Trial 1) intact.</figcaption>
+      <figcaption><span class="fig-hint">click to zoom</span><strong>Before (b041365) vs After (main) on real s07_s08 missing Trial 1:</strong> G3 previously opened <code>[756.5, 923.0] s</code> (clipping Person A's 5 m walk by 9 s); <code>_rescore_window()</code> now opens <code>[0, 931.1] s</code> (all prior time + labeled Trial 2 on the right, zoomed to 620–932 s above).</figcaption>
     </figure>
   </article>
 
@@ -1422,20 +1415,20 @@ footer{
         <li>Exact Bellman-optimal DP + <code>inferred_penalty</code> + <code>nanmean</code> protocol walker (fixes <code>T45 r1 b2</code> #88→#87) + per-<code>(foot, rep)</code> magnetometer <code>heading_reversed</code> flag (#7).</li>
       </ul>
     </div>
-    <div class="batch" style="--b:var(--p-medhigh)">
-      <h4>Batch 4 · Manual Scoring &amp; QC Polish <span class="tag warn">PENDING REVIEW</span></h4>
+    <div class="batch" style="--b:var(--accent)">
+      <h4>Batch 4 · Manual Scoring &amp; QC Polish <span class="tag ok">DONE · Batch 4</span></h4>
       <p class="mono">Items #4, #2, #1</p>
       <ul>
-        <li>Add <code>scoring.exclude(trial, rep, person, reason)</code>, <code>qc_status</code>/<code>qc_note</code> columns, and G2 discard button (#4).</li>
-        <li>Replace unsigned <code>‖P(t)−P(0)‖</code> in G3 with per-walk resetting excursion (#2).</li>
-        <li>Auto-widen G3 window to ≥180 s for edge missed trials (Trial 1) + candidate walk finder (#1).</li>
+        <li>Added <code>scoring.exclude(trial, rep, person, reason)</code>, G4 <code>EXCLUDE</code>, and <code>qc_status</code>/<code>qc_note</code> placeholder workflow (#4).</li>
+        <li>Replaced unsigned <code>‖P(t)−P(0)‖</code> in G3 with <code>_resetting_horizontal_excursion()</code> (#2).</li>
+        <li>Anchored missed trials in G3 to bounding known trials (all prior/trailing/between time) via <code>_rescore_window()</code> (#1).</li>
       </ul>
     </div>
   </div>
 </section>
 
 <footer>
-  <span>Original 2026-11-29 · Updated 2026-12-07 · Repo <code>stride_estimation_imu @ a0e7b42</code> (106/106 tests passing)</span>
+  <span>Original 2026-11-29 · Updated 2026-12-07 · Repo <code>stride_estimation_imu (Batches 1–4 complete · 118/118 tests passing)</span>
   <span>Datasets inspected: <code>s07_s08</code> (192 bouts), <code>s05_s06</code> (192 bouts), <code>SubInfo2.xlsx</code></span>
 </footer>
 
