@@ -400,7 +400,7 @@ footer{
   </div>
   <h1>Spreadsheet Work Items: Resolution Status &amp; Before/After Figures</h1>
   <p class="lead">
-    All <strong>15 work items</strong> from the <code>Nov11_2026</code> sheet (<a href="https://docs.google.com/spreadsheets/d/14-AXvfGZhnPphP4bS5XE32H-ImI6txmU/edit?usp=sharing" target="_blank" rel="noopener">source spreadsheet</a>). <strong>14 of 15 items (Batches 1–4) are implemented, verified on real <code>s07_s08</code> and <code>s05_s06</code> recordings, and wired into both session notebooks</strong> (118/118 unit tests passing); <strong>1 item (<code>#14</code>, occasional missed first step)</strong> remains open because we do not yet have a clean automatic fix that avoids hurting normal walks. Every item below includes a real-data <strong>before/after</strong> (or diagnostic) figure — click any figure to zoom full-size.
+    All <strong>15 work items</strong> from the <code>Nov11_2026</code> sheet (<a href="https://docs.google.com/spreadsheets/d/14-AXvfGZhnPphP4bS5XE32H-ImI6txmU/edit?usp=sharing" target="_blank" rel="noopener">source spreadsheet</a>). <strong>14 of 15 items (Batches 1–4) are implemented, verified on real <code>s07_s08</code> and <code>s05_s06</code> recordings, and wired into both session notebooks</strong> (117/117 unit tests passing); <strong>1 item (<code>#14</code>, occasional missed first step)</strong> remains open because we do not yet have a clean automatic fix that avoids hurting normal walks. Every item below includes a real-data <strong>before/after</strong> (or diagnostic) figure — click any figure to zoom full-size.
   </p>
 </header>
 
@@ -418,7 +418,7 @@ footer{
     </div>
     <div class="kpi" style="--k:var(--p-med)">
       <span class="lbl">Automated Verification</span>
-      <span class="val">118 / 118</span>
+      <span class="val">117 / 117</span>
       <span class="sub">Unit tests + real s07_s08 &amp; s05_s06 checks</span>
     </div>
     <div class="kpi" style="--k:var(--p-lowmed)">
@@ -446,7 +446,7 @@ footer{
     </div>
     <div class="hl">
       <strong>4. Overview, start-snug &amp; G3 manual-scoring UX shipped (#12, #13, #3, #4, #2, #1)</strong>
-      <p>Top overview strips shade the exact post-algorithm <code>[gait_start_s, gait_end_s]</code> window with bold white-boxed participant labels (#12, #13, #15), every bout labels <code>Snug start</code> at <code>t=0</code> (#3), G3 plots per-walk resetting excursion (#2) and opens all bounding time for missed trials (#1), and G4 supports <code>EXCLUDE</code> with <code>qc_status</code>/<code>qc_note</code> (#4).</p>
+      <p>Top overview strips now highlight the exact post-algorithm <code>[gait_start_s, gait_end_s]</code> walk with a colored background band and bold white-boxed participant labels (#12, #13, #15), every bout labels <code>Snug start</code> at <code>t=0</code> (#3), G3 plots per-walk resetting excursion (#2) and opens all bounding time for missed trials (#1), and G4 supports <code>EXCLUDE</code> with <code>qc_status</code>/<code>qc_note</code> (#4).</p>
     </div>
   </div>
 </section>
@@ -538,7 +538,7 @@ footer{
           <td><a href="#item-12">Overview selection looks off when trajectories look right</a></td>
           <td class="mono">s05_s06 T1 r2</td>
           <td class="mono">unsure → <strong>~30 min</strong></td>
-          <td><span class="tag ok">Done · Batch 1</span> The top overview plot previously shaded the raw Start/Stop button clicks (making a walk-back look included even when the algorithm trimmed it). It now shades the exact walk window actually analyzed by the algorithm, with faint dashed lines showing the original button presses when they differ</td>
+          <td><span class="tag ok">Done · Batch 1</span> The top overview plot previously highlighted the raw Start/Stop button clicks with a colored background band (making a walk-back look included even when the algorithm trimmed it). It now highlights the exact walk window actually analyzed by the algorithm, with faint dashed lines showing the original button presses when they differ</td>
         </tr>
         <tr data-tier="med" data-status="done">
           <td><span class="chip med">Med</span></td>
@@ -1009,7 +1009,7 @@ footer{
     <div class="item-head">
       <div class="item-title">
         <span class="item-id">#12</span>
-        <h3>Top Overview Shades Raw Button Press Instead of Post-Algorithm Gait Window</h3>
+        <h3>Top Overview Highlighted Raw Button Press Instead of Post-Algorithm Gait Window</h3>
       </div>
       <div>
         <span class="tag ok">Done · Batch 1 (6454e32)</span>
@@ -1032,13 +1032,13 @@ footer{
           <li><strong>Yes — "algorithm magic" (Fix A <code>WALKBACK_CUT</code>) saved the bout!</strong></li>
           <li>On <code>T1 r2 b2</code> (target <code>5.0 m</code>), Stop was pressed <strong>10 s late</strong>, so the raw button-press window <code>[5612.30, 5626.95] s</code> (14.65 s) swallowed <em>both</em> Person A's outbound walk (<code>5612.55–5616.85 s</code>, 4.98 m) and return walk (<code>5619.73–5626.12 s</code>, 5.06 m).</li>
           <li><code>find_straight_gait_window()</code> detected the walk-back, cut it at the turn, and analyzed <strong>only <code>[5612.46, 5616.89] s</code></strong> (<code>8 steps</code>, <code>walked = 4.62 m</code>) — which is why the lower trajectories look clean!</li>
-          <li><strong>Why the top overview looked wrong:</strong> Line 1685 calls <code>_shade_overview_bout(ov_ax, row, row['start_s'], row['stop_s'])</code> — shading the <strong>raw 14.65 s button press</strong> rather than <code>res['t0_abs']*period</code> to <code>res['end_abs']*period</code>!</li>
+          <li><strong>Why the top overview looked wrong:</strong> Line 1685 calls <code>_shade_overview_bout(ov_ax, row, row['start_s'], row['stop_s'])</code> — drawing the colored background highlight over the <strong>raw 14.65 s button press</strong> rather than <code>res['t0_abs']*period</code> to <code>res['end_abs']*period</code>!</li>
         </ul>
       </div>
       <div class="done-panel">
         <h4>How We Addressed It — Implemented &amp; Verified (Batch 1)</h4>
         <ol>
-          <li>Updated <code>_build_inspect_figure()</code> and <code>_DraggableTrial._shade_overview()</code> so <code>_shade_overview_bout()</code> shades the <strong>post-algorithm analyzed gait window <code>[gait_start_s, gait_end_s]</code></strong> with solid boundary edges.</li>
+          <li>Updated <code>_build_inspect_figure()</code> and <code>_DraggableTrial._shade_overview()</code> so <code>_shade_overview_bout()</code> draws its colored background highlight over the <strong>post-algorithm analyzed gait window <code>[gait_start_s, gait_end_s]</code></strong> with solid boundary edges.</li>
           <li>When raw button presses differ from the analyzed gait by <code>&gt; 0.5 s</code> (e.g. <code>WALKBACK_CUT</code>, <code>CHAIN_BACK</code>, or <code>CHAIN_FORWARD</code>), a subtle dashed bracket marks the raw button press underneath so both are transparent.</li>
           <li>Updated <code>_neighbor_bouts()</code> to prefer <code>gait_start_s / gait_end_s</code> when available.</li>
         </ol>
@@ -1046,7 +1046,7 @@ footer{
     </div>
     <figure class="fig-card">
       <img src="2026-11-29_work_items_figures/item_12.png" loading="lazy" alt="Item #12 before/after verification figure">
-      <figcaption><span class="fig-hint">click to zoom</span><strong>Before (b041365) vs After (main) on real s05_s06 Trial 1 Rep 2:</strong> the overview band on <code>T1 r2 b2</code> previously shaded the raw 14.65 s button press (including the walk-back); it now tightly frames the exact <code>WALKBACK_CUT</code> outbound walk with solid borders plus a faint dashed raw-press outline.</figcaption>
+      <figcaption><span class="fig-hint">click to zoom</span><strong>Before (b041365) vs After (main) on real s05_s06 Trial 1 Rep 2:</strong> the colored background band on <code>T1 r2 b2</code> previously spanned the raw 14.65 s button press (including the walk-back); it now tightly frames the exact <code>WALKBACK_CUT</code> outbound walk with solid borders plus a faint dashed raw-press outline.</figcaption>
     </figure>
   </article>
 
@@ -1373,7 +1373,7 @@ footer{
         <h4>How We Addressed It — Implemented &amp; Verified (Batch 4)</h4>
         <ol>
           <li>Added <code>_rescore_window(aligned, trial, rep, pad_s, neighbor_s, duration_s)</code> in <code>src/brock_functions.py</code> and wired it into <code>manual_correct()</code> (G3) — replacing the extrapolated neighbor guess for missed trials with exact bounding known trials:</li>
-          <li><strong>Before first matched bout (e.g. Trial 1):</strong> opens <code>[0.0, next_trial_stop + pad_s]</code> — all prior time from recording start through Trial 2 shaded &amp; labeled on the right (on <code>s07_s08</code>: <code>[0, 931.1] s</code>, mechanizes in ~12 s).</li>
+          <li><strong>Before first matched bout (e.g. Trial 1):</strong> opens <code>[0.0, next_trial_stop + pad_s]</code> — all prior time from recording start through Trial 2 (highlighted &amp; labeled on the right; on <code>s07_s08</code>: <code>[0, 931.1] s</code>, mechanizes in ~12 s).</li>
           <li><strong>After last matched bout / between two matched trials:</strong> opens <code>[prev_trial_start − pad_s, recording_end]</code> or <code>[prev_trial_start − pad_s, next_trial_stop + pad_s]</code>, always showing the neighboring known trials labeled around the gap. Paired with <a href="#item-2">#2</a>'s resetting excursion, wide windows have zero yaw-drift blowup.</li>
         </ol>
       </div>
@@ -1415,7 +1415,7 @@ footer{
       <div class="done-panel">
         <h4>How We Addressed It — Implemented &amp; Verified (Batch 1)</h4>
         <ol>
-          <li>Promoted analyzed bout labels in <code>_shade_overview_bout()</code> to <code>fontweight='bold'</code>, <code>zorder=6</code>, opaque white <code>bbox</code> with colored frame, solid boundary lines, and stronger <code>alpha=0.18</code> shading — now visually clearer than neighboring trials.</li>
+          <li>Promoted analyzed bout labels in <code>_shade_overview_bout()</code> to <code>fontweight='bold'</code>, <code>zorder=6</code>, opaque white <code>bbox</code> with colored frame, solid boundary lines, and a stronger colored background highlight (<code>alpha=0.18</code>) — now visually clearer than neighboring trials.</li>
           <li>Combined directly with <a href="#item-12">#12</a> and <a href="#item-15">#15</a> so the prominent box marks the exact post-algorithm gait window labeled with participant IDs (<code>T10 r1 b1 (s07)</code> / <code>b2 (s08)</code>).</li>
         </ol>
       </div>
@@ -1437,7 +1437,7 @@ footer{
       <p class="mono">Items #6, #15, #8, #12, #13, #3</p>
       <ul>
         <li>Carried <code>pose</code>, <code>session</code>, <code>imu_person</code>, and <code>participant_id</code> through <code>expected_bouts()</code> &amp; <code>assign_walkers_by_protocol()</code>.</li>
-        <li>Updated SVG suptitles (#6), changed top overview shading to match the actual analyzed walk instead of raw button clicks (#12), added bold white-boxed participant labels (#13, #15), and labeled <code>Snug start</code> explicitly (#3).</li>
+        <li>Updated SVG suptitles (#6), changed the top overview's colored background highlight to match the actual analyzed walk instead of raw button clicks (#12), added bold white-boxed participant labels (#13, #15), and labeled <code>Snug start</code> explicitly (#3).</li>
         <li>Added <code>export_step_and_trajectory_tables()</code> writing <code>_steps.csv</code> &amp; <code>_trajectories.csv.gz</code> (#8).</li>
       </ul>
     </div>

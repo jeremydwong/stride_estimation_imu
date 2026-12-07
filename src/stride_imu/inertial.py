@@ -12,16 +12,6 @@ DEFAULT_START_FOOTSPEED_HIGH = 0.9   # a "committed swing" (was 1.25 until
                                      # 2026-10-08: missed slow first/closing steps)
 DEFAULT_START_FOOTSPEED_LOW = 0.2
 
-# Two-tier initiation look-back for snug_start (OPT-IN, off by default = 0.0):
-# when enabled (e.g. init_high=0.55), after finding the first >= *_HIGH swing,
-# allow pulling back onto at most one preceding opposite-foot slow step within
-# DEFAULT_INIT_MAX_GAP_S if its horizontal displacement >= DEFAULT_INIT_MIN_DISP.
-# Kept 0.0 by default: testing 0.55 on s07_s08 (189 bouts) pulled 19 clean bouts
-# ~0.8 s back onto pre-walk drift/weight-shifts with 0 steps gained.
-DEFAULT_INIT_FOOTSPEED_HIGH = 0.0    # m/s (0 = disabled; opt-in e.g. 0.55)
-DEFAULT_INIT_MIN_DISP = 0.15         # m
-DEFAULT_INIT_MAX_GAP_S = 0.6         # s
-
 
 @dataclass
 class WalkingBout:
@@ -1403,9 +1393,9 @@ def snug_start(left_info: 'FootTrajectory', right_info: 'FootTrajectory',
                high: Optional[float] = None,
                low: Optional[float] = None,
                period: Optional[float] = None,
-               init_high: Optional[float] = None,
-               init_min_disp: Optional[float] = None,
-               init_max_gap_s: Optional[float] = None) -> Tuple[Optional[int], Optional[str]]:
+               slow_first_step_mps: float = 0.0,
+               slow_first_step_min_disp_m: float = 0.15,
+               slow_first_step_max_gap_s: float = 0.6) -> Tuple[Optional[int], Optional[str]]:
     """Find the true walk-start sample to snug the first step onto.
 
     high/low default (None) to the module's DEFAULT_START_FOOTSPEED_HIGH/LOW,
@@ -1418,15 +1408,13 @@ def snug_start(left_info: 'FootTrajectory', right_info: 'FootTrajectory',
     before the swing, stopping at the first local minimum (|V| starts rising
     again as we step further back in time) OR when |V| falls to `low`.
 
-    Two-tier initiation look-back (when `period` is provided and both feet have
-    position trajectories `P`): after finding valley `g` on `foot`, inspect the
-    opposite foot strictly before `g` for at most one sub-threshold slow
-    initiation swing (`Vm >= init_high`, default 0.55 m/s) ending within
-    `init_max_gap_s` (0.6 s) before `g` (or peaking before `g` and settling near
-    `g`). If its valley-to-valley horizontal displacement is at least
-    `init_min_disp` (0.15 m), pull the start back to that swing's takeoff
-    valley. Stationary shuffles / weight shifts fail the displacement check and
-    are ignored.
+    Experimental slow-first-step look-back (OFF by default:
+    `slow_first_step_mps=0.0`): if explicitly set > 0 (e.g. 0.55 m/s) with
+    `period` and position trajectories `P`, inspects the opposite foot strictly
+    before `g` for at most one slow swing ending within
+    `slow_first_step_max_gap_s` with horizontal travel >=
+    `slow_first_step_min_disp_m`. Left OFF by default because testing 0.55 m/s
+    globally on s07_s08 pulled 19/189 clean walks onto pre-walk drift.
 
     Returns (sample_idx, 'left'|'right'), or (None, None) if neither foot ever
     reaches `high` (no clear swing — nothing to snug).
@@ -1451,10 +1439,7 @@ def snug_start(left_info: 'FootTrajectory', right_info: 'FootTrajectory',
             break
         g -= 1
 
-    init_high = DEFAULT_INIT_FOOTSPEED_HIGH if init_high is None else init_high
-    init_min_disp = DEFAULT_INIT_MIN_DISP if init_min_disp is None else init_min_disp
-    init_max_gap_s = DEFAULT_INIT_MAX_GAP_S if init_max_gap_s is None else init_max_gap_s
-    if (period is not None and init_high is not False and init_high > 0
+    if (period is not None and slow_first_step_mps and slow_first_step_mps > 0
             and g > 0
             and getattr(left_info, 'P', None) is not None
             and getattr(right_info, 'P', None) is not None):
@@ -1463,8 +1448,8 @@ def snug_start(left_info: 'FootTrajectory', right_info: 'FootTrajectory',
         opp_Vm = opp_info.Vm
         opp_P = opp_info.P
         if len(opp_P) == len(opp_Vm) and len(opp_Vm) > 0:
-            max_gap = int(round(init_max_gap_s / period))
-            fast = opp_Vm >= init_high
+            max_gap = int(round(slow_first_step_max_gap_s / period))
+            fast = opp_Vm >= slow_first_step_mps
             d = np.diff(np.r_[0, fast.astype(int), 0])
             starts = np.flatnonzero(d == 1)
             ends = np.flatnonzero(d == -1) - 1  # inclusive end index
@@ -1496,7 +1481,7 @@ def snug_start(left_info: 'FootTrajectory', right_info: 'FootTrajectory',
                         break
                     v1 += 1
                 disp = float(np.linalg.norm(opp_P[v1, :2] - opp_P[v0, :2]))
-                if disp >= init_min_disp:
+                if disp >= slow_first_step_min_disp_m:
                     return v0, opp
 
     return g, foot

@@ -243,8 +243,8 @@ class SlowInitiationLookbackTests(unittest.TestCase):
         g_def, f_def = I.snug_start(L, R, period=0.01)
         self.assertEqual((g_def, f_def), (g_legacy, f_legacy))
 
-        # Opt-in init_high=0.55 pulls back onto the real 0.70 m/s, 0.25 m right-foot step
-        g, foot = I.snug_start(L, R, period=0.01, init_high=0.55)
+        # Opt-in slow_first_step_mps=0.55 pulls back onto the real 0.70 m/s, 0.25 m right-foot step
+        g, foot = I.snug_start(L, R, period=0.01, slow_first_step_mps=0.55)
         self.assertEqual(foot, 'right')
         self.assertLessEqual(g, 105)
         self.assertGreaterEqual(g, 99)
@@ -252,15 +252,15 @@ class SlowInitiationLookbackTests(unittest.TestCase):
     def test_ignores_stationary_shuffle_with_small_displacement(self):
         L, R = self._make_pair(opp_disp_m=0.05, opp_peak_v=0.70,
                                opp_span=(100, 130), main_span=(140, 180))
-        g, foot = I.snug_start(L, R, period=0.01, init_high=0.55)
+        g, foot = I.snug_start(L, R, period=0.01, slow_first_step_mps=0.55)
         self.assertEqual(foot, 'left')
         self.assertGreaterEqual(g, 138)
 
     def test_ignores_slow_step_too_far_before_main_swing(self):
-        # Gap between 60 and 140 is 0.80 s > DEFAULT_INIT_MAX_GAP_S (0.60 s)
+        # Gap between 60 and 140 is 0.80 s > default slow_first_step_max_gap_s (0.60 s)
         L, R = self._make_pair(opp_disp_m=0.25, opp_peak_v=0.70,
                                opp_span=(30, 60), main_span=(140, 180))
-        g, foot = I.snug_start(L, R, period=0.01, init_high=0.55)
+        g, foot = I.snug_start(L, R, period=0.01, slow_first_step_mps=0.55)
         self.assertEqual(foot, 'left')
         self.assertGreaterEqual(g, 138)
 
@@ -268,7 +268,7 @@ class SlowInitiationLookbackTests(unittest.TestCase):
         # Opposite foot peaks at ~134 (< g~140) and settles around 148
         L, R = self._make_pair(opp_disp_m=0.25, opp_peak_v=0.75,
                                opp_span=(120, 148), main_span=(140, 180))
-        g, foot = I.snug_start(L, R, period=0.01, init_high=0.55)
+        g, foot = I.snug_start(L, R, period=0.01, slow_first_step_mps=0.55)
         self.assertEqual(foot, 'right')
         self.assertLessEqual(g, 125)
         self.assertGreaterEqual(g, 119)
@@ -280,44 +280,22 @@ class SlowInitiationLookbackTests(unittest.TestCase):
             n, [(100, 130, 0.0, 0.25, 0.70), (140, 180, 0.25, 1.25, 2.2)],
             stance_starts=[0, 130, 180], ff_indices=[5, 132, 185])
         R = _build_walk_foot(n, [], stance_starts=[0], ff_indices=[5])
-        g, foot = I.snug_start(L, R, period=0.01, init_high=0.55)
+        g, foot = I.snug_start(L, R, period=0.01, slow_first_step_mps=0.55)
         self.assertEqual(foot, 'left')
         self.assertGreaterEqual(g, 138)
 
-    def test_skips_lookback_when_P_missing_or_init_high_disabled(self):
+    def test_skips_lookback_when_P_missing_or_disabled(self):
         L, R = self._make_pair(opp_disp_m=0.25, opp_peak_v=0.70,
                                opp_span=(100, 130), main_span=(140, 180))
         # Fake namespaces without P (like BoutBoundaryTests)
-        g_no_p, f_no_p = I.snug_start(NS(Vm=L.Vm), NS(Vm=R.Vm), period=0.01, init_high=0.55)
+        g_no_p, f_no_p = I.snug_start(NS(Vm=L.Vm), NS(Vm=R.Vm), period=0.01, slow_first_step_mps=0.55)
         self.assertEqual(f_no_p, 'left')
         self.assertGreaterEqual(g_no_p, 138)
 
-        # Explicitly disabled via init_high=0 / False
-        g_off, f_off = I.snug_start(L, R, period=0.01, init_high=0)
+        # Explicitly disabled via slow_first_step_mps=0 (and no lookalike module global)
+        g_off, f_off = I.snug_start(L, R, period=0.01, slow_first_step_mps=0.0)
         self.assertEqual((g_off, f_off), (g_no_p, f_no_p))
-
-    def test_steps_from_footfalls_passes_period_to_snug_start(self):
-        """steps_from_footfalls passes period so enabling DEFAULT_INIT_FOOTSPEED_HIGH
-        captures the slow first step as step 1."""
-        period = 0.01
-        n = 300
-        L = _build_walk_foot(
-            n, [(140, 180, 0.0, 1.0, 2.2)],
-            stance_starts=[0, 180], ff_indices=[5, 185], stance_len=20)
-        R = _build_walk_foot(
-            n, [(100, 130, 0.0, 0.30, 0.70), (190, 230, 0.30, 1.50, 2.5)],
-            stance_starts=[0, 130, 230], ff_indices=[5, 135, 235], stance_len=15)
-        frame = lambda Li, Ri, *a, **k: (
-            np.column_stack([np.zeros(n), Li.P[:, 0], np.zeros(n)]),
-            np.column_stack([np.zeros(n), Ri.P[:, 0], np.zeros(n)]),
-            (5, 5), 0.0,
-        )
-        with patch.object(I, '_common_frame', side_effect=frame), \
-             patch.object(I, 'DEFAULT_INIT_FOOTSPEED_HIGH', 0.55):
-            st = I.steps_from_footfalls(L, R, period)
-        self.assertEqual(st['start_snap_foot'], 'right')
-        self.assertLessEqual(st['start_snap'], 105)
-        self.assertEqual(list(st['leading_foot']), ['right', 'left', 'right'])
+        self.assertFalse(hasattr(I, 'DEFAULT_INIT_FOOTSPEED_HIGH'))
 
 
 class StepSpeedChoppinessTests(unittest.TestCase):

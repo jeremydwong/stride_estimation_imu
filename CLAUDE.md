@@ -1348,10 +1348,10 @@ User-directed ("do both"). All three in the shared engine/pipeline:
     with Person A untouched).
   - Added `step_speed_choppiness()` and surfaced `n_steps`,
     `n_same_foot_skips`, `step_speed_chop_mps` in `add_gait_timing()`.
-  - Added opt-in two-tier slow first-step look-back to `snug_start()`
-    (`DEFAULT_INIT_FOOTSPEED_HIGH = 0.0` OFF by default: testing `0.55` on
-    `s07_s08` pulled 19/189 clean bouts ~0.8 s back onto pre-walk drift with 0
-    steps gained).
+  - Added experimental slow-first-step look-back parameter to `snug_start()`
+    (`slow_first_step_mps = 0.0` OFF by default; no separate module global: testing
+    `0.55` on `s07_s08` pulled 19/189 clean bouts ~0.8 s back onto pre-walk drift
+    with 0 steps gained).
 - **Tests:** 68/68 passing (`test_batch1_metadata_exports.py` + `test_batch2_step_timing.py` + 41 existing).
 
 ### 2026-12-07 — Batch 3 implemented & real-data verified (#5, #9, #7)
