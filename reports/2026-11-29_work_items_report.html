@@ -522,7 +522,7 @@ footer{
           <td><a href="#item-5">Auto-capture missed end steps when Stop button is pressed early</a></td>
           <td class="mono">s07_s08 T10, T41</td>
           <td class="mono">unsure → <strong>~1.5 hr</strong></td>
-          <td><span class="tag ok">Done · Batch 3</span> Added <code>CHAIN_FORWARD=True</code> + bumped <code>STOP_EXTEND_MAX_S=5.0 s</code>; recovers 3/189 early-stop bouts (incl. T10 +4 steps), 0 run-ons</td>
+          <td><span class="tag ok">Done · Batch 3</span> When Stop is pressed mid-walk, the algorithm now keeps extending (up to 5 s) through continuous steps until both feet pause — recovering 3/189 early-stop bouts on <code>s07_s08</code> (incl. T10's 4 missed end steps) with zero run-ons</td>
         </tr>
         <tr data-tier="med" data-status="done">
           <td><span class="chip med">Med</span></td>
@@ -530,7 +530,7 @@ footer{
           <td><a href="#item-14">Occasional missed first step (thresholding / early drift)</a></td>
           <td class="mono">s05_s06 T13, T14</td>
           <td class="mono">unsure → <strong>~2 hr</strong></td>
-          <td><span class="tag ok">Done · Batch 2</span> Implemented opt-in slow-start look-back in <code>snug_start()</code>, kept OFF by default (<code>DEFAULT_INIT_FOOTSPEED_HIGH=0.0</code>) after A/B showed global 0.55 pulled 19/189 clean bouts onto pre-walk drift</td>
+          <td><span class="tag ok">Done · Batch 2</span> Built an optional detector for slow first steps (&lt; 0.90 m/s), but left it <strong>OFF by default</strong> — testing it across all 189 bouts of <code>s07_s08</code> showed that turning it on globally mistakenly pulled 19 clean walks backward onto pre-walk shuffling/drift without adding any real steps</td>
         </tr>
         <tr data-tier="med" data-status="done">
           <td><span class="chip med">Med</span></td>
@@ -538,7 +538,7 @@ footer{
           <td><a href="#item-12">Overview selection looks off when trajectories look right</a></td>
           <td class="mono">s05_s06 T1 r2</td>
           <td class="mono">unsure → <strong>~30 min</strong></td>
-          <td><span class="tag ok">Done · Batch 1</span> Top overview now shades the post-algorithm <code>[gait_start_s, gait_end_s]</code> walk with solid edges + subtle dashed raw button press</td>
+          <td><span class="tag ok">Done · Batch 1</span> The top overview plot previously shaded the raw Start/Stop button clicks (making a walk-back look included even when the algorithm trimmed it). It now shades the exact walk window actually analyzed by the algorithm, with faint dashed lines showing the original button presses when they differ</td>
         </tr>
         <tr data-tier="med" data-status="done">
           <td><span class="chip med">Med</span></td>
@@ -546,7 +546,7 @@ footer{
           <td><a href="#item-2">G3 horizontal excursion: L/R feet move in opposite directions</a></td>
           <td class="mono">s07_s08 T1 (s08)</td>
           <td class="mono">quick → <strong>~45 min</strong></td>
-          <td><span class="tag ok">Done · Batch 4</span> Replaced unsigned <code>‖P(t)−P(0)‖</code> with per-walk resetting excursion (resets to 0 m at ≥0.75 s rest plateaus) so L &amp; R climb together</td>
+          <td><span class="tag ok">Done · Batch 4</span> Previously the G3 distance plot measured each foot's distance from the very start of the ~2.5-minute window, so yaw drift made left &amp; right feet appear to move in opposite directions. It now resets each foot's distance back to 0 m whenever both feet stand still for ≥ 0.75 s, so every walk climbs upward together from 0 m to the target distance</td>
         </tr>
         <tr data-tier="med" data-status="done">
           <td><span class="chip med">Med</span></td>
@@ -570,7 +570,7 @@ footer{
           <td><a href="#item-7">Flag/prevent capturing return bout via heading data</a></td>
           <td class="mono">s07_s08 T45 r1 b2</td>
           <td class="mono">med/unsure → <strong>~2–3 hr</strong></td>
-          <td><span class="tag ok">Done · Batch 3</span> Exact Bellman DP + protocol-walker scoring (auto-fixes T45 snip #88→#87, 0 regressions) + per-(foot, rep) tilt-compensated magnetometer reversal flag</td>
+          <td><span class="tag ok">Done · Batch 3</span> Fixed alignment bugs that let a return walk beat the real outbound walk (auto-fixing T45 r1 b2 from snip #88 to #87, 0 regressions), and added a per-(foot, rep) magnetometer check flagging any bout walking &gt; 90° opposite the rep's outbound direction</td>
         </tr>
         <tr data-tier="lowmed" data-status="done">
           <td><span class="chip lowmed">Low-Med</span></td>
@@ -1438,7 +1438,7 @@ footer{
       <p class="mono">Items #6, #15, #8, #12, #13, #3</p>
       <ul>
         <li>Carried <code>pose</code>, <code>session</code>, <code>imu_person</code>, and <code>participant_id</code> through <code>expected_bouts()</code> &amp; <code>assign_walkers_by_protocol()</code>.</li>
-        <li>Updated SVG suptitles (#6), post-algorithm overview gait shading (#12), bold white-boxed participant labels (#13, #15), and explicit <code>Snug start</code> callouts (#3).</li>
+        <li>Updated SVG suptitles (#6), changed top overview shading to match the actual analyzed walk instead of raw button clicks (#12), added bold white-boxed participant labels (#13, #15), and labeled <code>Snug start</code> explicitly (#3).</li>
         <li>Added <code>export_step_and_trajectory_tables()</code> writing <code>_steps.csv</code> &amp; <code>_trajectories.csv.gz</code> (#8).</li>
       </ul>
     </div>
@@ -1446,34 +1446,34 @@ footer{
       <h4>Batch 2 · Per-Foot Overrides &amp; QC Metrics <span class="tag ok">DONE · 8075a61 / dbf96ad</span></h4>
       <p class="mono">Items #10, #11, #14</p>
       <ul>
-        <li>Kept standard gyro+accel footfall detection untouched; fixed hardcoded thresholds in <code>compute_position_two_imus()</code> and added opt-in <code>FOOTFALL_OVERRIDES</code> (#10).</li>
+        <li>Kept standard gyro+accel footfall detection untouched globally; added opt-in per-foot <code>FOOTFALL_OVERRIDES</code> for loose shoe sensors like <code>s06</code>'s right foot (#10).</li>
         <li>Exported <code>n_steps</code>, <code>n_same_foot_skips</code>, and <code>step_speed_chop_mps</code> QC columns (#11).</li>
-        <li>Added opt-in slow first-step look-back in <code>snug_start()</code> with <code>DEFAULT_INIT_FOOTSPEED_HIGH = 0.0</code> (OFF by default after real-data A/B) (#14).</li>
+        <li>Built an optional slow first-step detector in <code>snug_start()</code>, kept OFF by default because testing on <code>s07_s08</code> showed global use pulled 19 clean walks onto pre-walk drift (#14).</li>
       </ul>
     </div>
     <div class="batch" style="--b:var(--accent)">
       <h4>Batch 3 · Alignment, Early Stop &amp; Heading <span class="tag ok">DONE · 81ae189 / efd44e7 / a0e7b42</span></h4>
       <p class="mono">Items #9, #5, #7</p>
       <ul>
-        <li>Added <code>exclude_windows</code>, <code>redone_in_place</code>, and <code>redone_at_end</code> (tuples or 1–96) for sessions with redone blocks (#9).</li>
-        <li>Bumped <code>STOP_EXTEND_MAX_S = 5.0 s</code> + added <code>CHAIN_FORWARD = True</code> guarded by <code>WALKBACK_CUT</code> (#5).</li>
-        <li>Exact Bellman-optimal DP + <code>inferred_penalty</code> + <code>nanmean</code> protocol walker (fixes <code>T45 r1 b2</code> #88→#87) + per-<code>(foot, rep)</code> magnetometer <code>heading_reversed</code> flag (#7).</li>
+        <li>Added <code>EXCLUDE_TIME_MIN</code>, <code>REDONE_IN_PLACE</code>, and <code>REDONE_AT_END</code> (accepting tuples or 1–96) for sessions with redone blocks (#9).</li>
+        <li>Extended early-Stop search up to 5 s through continuous steps until both feet pause, guarded against turns/walk-backs (#5).</li>
+        <li>Fixed return-bout alignment bugs (auto-fixing <code>T45 r1 b2</code> #88→#87) and added per-<code>(foot, rep)</code> magnetometer heading reversal flags (#7).</li>
       </ul>
     </div>
     <div class="batch" style="--b:var(--accent)">
-      <h4>Batch 4 · Manual Scoring &amp; QC Polish <span class="tag ok">DONE · Batch 4</span></h4>
+      <h4>Batch 4 · Manual Scoring &amp; QC Polish <span class="tag ok">DONE · effcd58</span></h4>
       <p class="mono">Items #4, #2, #1</p>
       <ul>
         <li>Added <code>scoring.exclude(trial, rep, person, reason)</code>, G4 <code>EXCLUDE</code>, and <code>qc_status</code>/<code>qc_note</code> placeholder workflow (#4).</li>
-        <li>Replaced unsigned <code>‖P(t)−P(0)‖</code> in G3 with <code>_resetting_horizontal_excursion()</code> (#2).</li>
-        <li>Anchored missed trials in G3 to bounding known trials (all prior/trailing/between time) via <code>_rescore_window()</code> (#1).</li>
+        <li>Changed the G3 distance plot to reset each foot to 0 m whenever both feet stand still for ≥ 0.75 s, eliminating opposite-direction yaw drift (#2).</li>
+        <li>Anchored missed trials in G3 to their bounding known trials (all prior time for Trial 1, trailing time for last trial, or full gap between neighbors) (#1).</li>
       </ul>
     </div>
   </div>
 </section>
 
 <footer>
-  <span>Original 2026-11-29 · Updated 2026-12-07 · Repo <code>stride_estimation_imu (Batches 1–4 complete · 118/118 tests passing)</span>
+  <span>Original 2026-11-29 · Updated 2026-12-07 · Repo <code>stride_estimation_imu</code> (Batches 1–4 complete · 118/118 tests passing)</span>
   <span>Datasets inspected: <code>s07_s08</code> (192 bouts), <code>s05_s06</code> (192 bouts), <code>SubInfo2.xlsx</code></span>
 </footer>
 
