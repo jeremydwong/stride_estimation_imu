@@ -1038,15 +1038,15 @@ footer{
       <div class="done-panel">
         <h4>How We Addressed It — Implemented &amp; Verified (Batch 1)</h4>
         <ol>
-          <li>Updated <code>_build_inspect_figure()</code> and <code>_DraggableTrial._shade_overview()</code> so <code>_shade_overview_bout()</code> draws its colored background highlight over the <strong>post-algorithm analyzed gait window <code>[gait_start_s, gait_end_s]</code></strong> with solid boundary edges.</li>
+          <li>Updated <code>_build_inspect_figure()</code> and <code>_DraggableTrial._shade_overview()</code> so <code>_shade_overview_bout()</code> draws a high-contrast colored background band (<code>OVERVIEW_BOUT_COLOR</code>: bright blue for Person A, bright orange for Person B, <code>alpha=0.25</code>) over the <strong>post-algorithm analyzed gait window <code>[gait_start_s, gait_end_s]</code></strong> with solid boundary edges — so neither active bout disappears against the black/green foot-speed traces.</li>
           <li>When raw button presses differ from the analyzed gait by <code>&gt; 0.5 s</code> (e.g. <code>WALKBACK_CUT</code>, <code>CHAIN_BACK</code>, or <code>CHAIN_FORWARD</code>), a subtle dashed bracket marks the raw button press underneath so both are transparent.</li>
-          <li>Updated <code>_neighbor_bouts()</code> to prefer <code>gait_start_s / gait_end_s</code> when available.</li>
+          <li>Updated <code>_neighbor_bouts()</code> to prefer <code>gait_start_s / gait_end_s</code> when available, using muted purple/slate colors for adjacent trials so active bouts stay visually dominant.</li>
         </ol>
       </div>
     </div>
     <figure class="fig-card">
       <img src="2026-11-29_work_items_figures/item_12.png" loading="lazy" alt="Item #12 before/after verification figure">
-      <figcaption><span class="fig-hint">click to zoom</span><strong>Before (b041365) vs After (main) on real s05_s06 Trial 1 Rep 2:</strong> the colored background band on <code>T1 r2 b2</code> previously spanned the raw 14.65 s button press (including the walk-back); it now tightly frames the exact <code>WALKBACK_CUT</code> outbound walk with solid borders plus a faint dashed raw-press outline.</figcaption>
+      <figcaption><span class="fig-hint">click to zoom</span><strong>Before (b041365) vs After (main) on real s05_s06 Trial 1 Rep 2:</strong> the faint grey/green highlight on <code>T1 r2 b1/b2</code> previously blended into the black/green traces and spanned the raw 14.65 s button press (including walk-back); bright orange/blue bands now clearly frame the exact outbound walks with solid borders plus a faint dashed raw-press outline.</figcaption>
     </figure>
   </article>
 
@@ -1415,14 +1415,14 @@ footer{
       <div class="done-panel">
         <h4>How We Addressed It — Implemented &amp; Verified (Batch 1)</h4>
         <ol>
-          <li>Promoted analyzed bout labels in <code>_shade_overview_bout()</code> to <code>fontweight='bold'</code>, <code>zorder=6</code>, opaque white <code>bbox</code> with colored frame, solid boundary lines, and a stronger colored background highlight (<code>alpha=0.18</code>) — now visually clearer than neighboring trials.</li>
+          <li>Promoted analyzed bout highlights and labels in <code>_shade_overview_bout()</code> to high-contrast colors (<code>OVERVIEW_BOUT_COLOR</code>: bright blue for Person A, bright orange for Person B, <code>alpha=0.25</code>) with <code>fontweight='bold'</code>, <code>zorder=6</code>, opaque white <code>bbox</code> with colored frame, and solid boundary lines — standing out cleanly above the black/green foot-speed traces and muted purple/slate neighboring trials.</li>
           <li>Combined directly with <a href="#item-12">#12</a> and <a href="#item-15">#15</a> so the prominent box marks the exact post-algorithm gait window labeled with participant IDs (<code>T10 r1 b1 (s07)</code> / <code>b2 (s08)</code>).</li>
         </ol>
       </div>
     </div>
     <figure class="fig-card">
       <img src="2026-11-29_work_items_figures/item_13.png" loading="lazy" alt="Item #13 before/after verification figure">
-      <figcaption><span class="fig-hint">click to zoom</span><strong>Before (b041365) vs After (main) on real s07_s08 Trial 10 Rep 1:</strong> analyzed trial labels previously had no background box and were overwritten by the black/green velocity trace; they now stand crisply in white-boxed colored frames above all traces and neighbors.</figcaption>
+      <figcaption><span class="fig-hint">click to zoom</span><strong>Before (b041365) vs After (main) on real s07_s08 Trial 10 Rep 1:</strong> analyzed trial bands and labels previously blended into the black/green velocity traces; bright blue/orange bands and white-boxed labels now stand out crisply above all traces and neighbors.</figcaption>
     </figure>
   </article>
 </section>

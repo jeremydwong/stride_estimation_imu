@@ -385,6 +385,11 @@ class OverviewShadingAndLabelTests(unittest.TestCase):
         self.assertIsNotNone(bbox)
         self.assertEqual(bbox.get_facecolor()[:3], (1.0, 1.0, 1.0))
 
+        # Active bout highlight colors must contrast with black/green traces
+        for person in ('a', 'b'):
+            self.assertNotEqual(bf.OVERVIEW_BOUT_COLOR[person],
+                                bf.OVERVIEW_COLOR[person])
+
         # Removing every returned artist leaves the axes completely clean
         for a in arts:
             a.remove()

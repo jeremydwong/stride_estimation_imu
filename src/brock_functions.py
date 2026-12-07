@@ -183,8 +183,9 @@ CHAIN_FORWARD = True
 # s07_s08 the gap from one trial's last Stop to the next trial's first Start
 # is ~36 s (90% within 54 s), so 60 s usually brings in both neighbours.
 NEIGHBOR_S = 60.0
-NEIGHBOR_COLORS = ('#b35806', '#542788', '#1f78b4', '#c51b7d', '#8c510a',
-                   '#2166ac')          # cycled by trial number
+# Distinct from active bout highlights (blue/orange) and traces (black/green).
+NEIGHBOR_COLORS = ('#756bb1', '#c51b7d', '#8856a7', '#5c6f84', '#8c510a',
+                   '#542788')          # cycled by trial number
 
 # Opt-in per-sensor footfall threshold overrides for loose-mounted sensors,
 # keyed by sensor label in ROLES (e.g. {'right_foot_b': {'W_FF': 60, 'A_FF': 2.0}}).
@@ -2897,7 +2898,11 @@ def _decimate_lines(axes, every):
                     ln.set_data(x[::every], y[::every])
 
 
-OVERVIEW_COLOR = {'a': 'black', 'b': 'tab:green'}   # person 1 / person 2
+OVERVIEW_COLOR = {'a': 'black', 'b': 'tab:green'}   # foot-speed traces: person A / B
+# Bright high-contrast highlight colors for the active trial's bout bands &
+# label boxes (chosen so neither disappears against black or green traces,
+# matching _RescoreFigure.SUBJECT_COLOR).
+OVERVIEW_BOUT_COLOR = {'a': '#1f78b4', 'b': '#e66c00'}   # blue / orange
 
 
 def _neighbor_bouts(aligned, trial, rep, lo, hi):
@@ -2976,7 +2981,7 @@ def _shade_overview_bout(ax, row, start_s, stop_s, gait_start_s=None,
     if person not in ('a', 'b'):
         ip = row.get('imu_person')
         person = str(ip).strip().lower() if ip is not None and pd.notna(ip) else ''
-    color = OVERVIEW_COLOR.get(person, '0.5')
+    color = OVERVIEW_BOUT_COLOR.get(person, '#1f78b4')
     pid = row.get('participant_id') if hasattr(row, 'get') else None
     pid_s = str(pid).strip() if pid is not None and pd.notna(pid) else ''
     who = pid_s if pid_s else (person.upper() if person else '?')
@@ -2991,15 +2996,15 @@ def _shade_overview_bout(ax, row, start_s, stop_s, gait_start_s=None,
             and (abs(float(start_s) - g0) > 0.5
                  or abs(float(stop_s) - g1) > 0.5)):
         arts.append(ax.axvspan(float(start_s), float(stop_s), color=color,
-                               alpha=0.06, lw=0))
+                               alpha=0.07, lw=0))
         for t_raw in (float(start_s), float(stop_s)):
-            arts.append(ax.axvline(t_raw, color=color, lw=0.9, ls='--',
-                                   alpha=0.55))
+            arts.append(ax.axvline(t_raw, color=color, lw=1.0, ls='--',
+                                   alpha=0.65))
 
-    arts.append(ax.axvspan(g0, g1, color=color, alpha=0.18, lw=0))
+    arts.append(ax.axvspan(g0, g1, color=color, alpha=0.25, lw=0))
     for t_edge in (g0, g1):
-        arts.append(ax.axvline(t_edge, color=color, lw=1.2, ls='-',
-                               alpha=0.85))
+        arts.append(ax.axvline(t_edge, color=color, lw=1.4, ls='-',
+                               alpha=0.95))
 
     trial_val = row.get('trial') if hasattr(row, 'get') else None
     prefix = (f"T{int(trial_val)} "
@@ -3010,7 +3015,7 @@ def _shade_overview_bout(ax, row, start_s, stop_s, gait_start_s=None,
         transform=ax.get_xaxis_transform(), va='top', ha='left',
         fontsize=8, fontweight='bold', color=color, clip_on=True, zorder=6,
         bbox=dict(boxstyle='round,pad=0.2', fc='white', ec=color,
-                  lw=0.9, alpha=0.95)))
+                  lw=1.1, alpha=0.95)))
     return arts
 
 
