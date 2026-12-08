@@ -604,6 +604,9 @@ def bout_sync_strides_steps(feet, subject, i0, i1, period,
             left_info, right_info, period,
             initial_separation=initial_separation, anchor_mode=anchor_mode,
             force_snap=None if win['start_from'] == 'onset' else t_ref)
+        midstance_steps = imu.midstance_steps_peak_swing(
+            left_info, right_info, period,
+            start_snap=steps.get('start_snap'))
     steps['end_snap'] = j1 - j0 - 1
     steps['end_snap_foot'] = win['end_foot']
     t0_abs = j0 + t_ref
@@ -625,6 +628,7 @@ def bout_sync_strides_steps(feet, subject, i0, i1, period,
            't_ref': t_ref, 't0_abs': t0_abs, 'end_abs': j1 - 1,
            'slice': (j0, j1), 't': t,
            'sides': sides, 'step_sides': step_sides, 'steps': steps,
+           'midstance_steps': midstance_steps,
            'n_steps': len(steps['time']), 'initial_separation': initial_separation,
            'left_info': left_info, 'right_info': right_info, 'window': win}
     for k in ('stop_found', 'end_extended_s', 'stop_searched_s',

@@ -1303,12 +1303,8 @@ footer{
         <h4>What We Kept vs. Future True-Midstance Options (Batch 2)</h4>
         <ol>
           <li><strong>Kept current start-of-foot-flat pipeline + added QC visibility:</strong> Left standard gyro+accel footfall detection unchanged globally (using opt-in <code>FOOTFALL_OVERRIDES</code> for loose shoes in <a href="#item-10">#10</a>) and exported <strong><code>n_steps</code></strong>, <strong><code>n_same_foot_skips</code></strong>, and <strong><code>step_speed_chop_mps</code></strong> in the aligned CSVs so choppy bouts flag themselves automatically.</li>
-          <li><strong>If we later want true midstance scoring instead</strong> (worth considering if choppiness recurs across sessions):
-            <ul>
-              <li><em>Opposite-foot peak swing speed</em> (midstance proxy): immune to landing-impact ringing, though the final stopping step has no opposite swing after it and sampling the swinging foot's position near 4.5 m/s requires care.</li>
-              <li><em>Equalized forward-position crossings</em> (<code>fwd_L == fwd_R</code>): exact geometric midstance and naturally smooth in steady walking, though it requires equalizing total L/R ZUPT distance first (so 2–4% scale drift doesn't bias crossings) plus special handling for Step 1 and stopping.</li>
-            </ul>
-          </li>
+          <li><strong>Prototyped peak-swing mid-stance overlay on all output SVGs:</strong> Added <code>midstance_steps_peak_swing()</code> in <code>src/stride_imu/inertial.py</code> (opposite-foot peak swing speed → midpoint progression speed between consecutive peaks) and plotted it on top of every bout's step-speed panel as <strong><code>mid-stance (peak swing)</code></strong> alongside <code>foot-flat step speed</code>. Across all 96 un-overridden loose-shoe <code>s05_s06</code> Person B bouts, choppiness &gt; 0.15 m/s drops from <strong>23 → 0</strong> (median <code>0.054 m/s</code>, max <code>0.129 m/s</code>) with zero threshold overrides, while matching clean <code>s07_s08</code> (189/189 bouts, median <code>0.064 m/s</code>).</li>
+          <li><strong>Other true-midstance option (not yet implemented):</strong> <em>Equalized forward-position crossings</em> (<code>fwd_L == fwd_R</code>) — exact geometric midstance, requiring L/R distance drift equalization first plus start/stop handling.</li>
         </ol>
       </div>
     </div>

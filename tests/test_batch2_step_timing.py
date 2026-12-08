@@ -319,5 +319,57 @@ class StepSpeedChoppinessTests(unittest.TestCase):
         self.assertGreater(expected, 0.8)
 
 
+class MidstancePeakSwingTests(unittest.TestCase):
+    """midstance_steps_peak_swing() & SVG draw_step_speed overlay tests."""
+
+    def test_recovers_exact_steady_step_speed_independent_of_footfall_delay(self):
+        period = 0.01  # 100 Hz
+        n = 600
+        # Realistic walk from standing at y=0: L takes 0.70 m first step, then
+        # steady 1.40 m strides (step length = 0.70 m, step time = 0.50 s -> 1.40 m/s)
+        L_swings = [(100, 150, 0.0, 0.7, 2.5), (200, 250, 0.7, 2.1, 4.4),
+                    (300, 350, 2.1, 3.5, 4.4), (400, 450, 3.5, 4.9, 4.4)]
+        R_swings = [(150, 200, 0.0, 1.4, 4.4), (250, 300, 1.4, 2.8, 4.4),
+                    (350, 400, 2.8, 4.2, 4.4), (450, 500, 4.2, 5.6, 4.4)]
+        L = _build_walk_foot(n, L_swings, stance_starts=[0], ff_indices=[5])
+        R = _build_walk_foot(n, R_swings, stance_starts=[0], ff_indices=[5])
+
+        ms = imu.midstance_steps_peak_swing(L, R, period, start_snap=80)
+        self.assertEqual(len(ms['peak_idx']), 8)
+        self.assertEqual(len(ms['frwd_speed']), 7)
+        self.assertEqual(ms['n_same_foot_skips'], 0)
+        np.testing.assert_allclose(ms['time'], 0.50, atol=0.01)
+        # First peak-to-peak step ramps up (~1.05 m/s), steady steps are exact 1.40 m/s
+        self.assertAlmostEqual(ms['frwd_speed'][0], 1.05, delta=0.03)
+        np.testing.assert_allclose(ms['frwd_speed'][1:], 1.40, atol=0.03)
+        self.assertLess(imu.step_speed_choppiness(ms), 0.01)
+
+    def test_draw_step_speed_plots_labeled_midstance_overlay(self):
+        import matplotlib
+        matplotlib.use('Agg')
+        import matplotlib.pyplot as plt
+        fig, ax = plt.subplots()
+        data = {
+            'period': 0.01, 't_ref': 10,
+            'steps': {'end_idx': np.array([60, 110, 160]),
+                      'frwd_speed': np.array([0.8, 1.4, 1.5])},
+            'midstance_steps': {'end_idx': np.array([85.0, 135.0]),
+                                'frwd_speed': np.array([1.1, 1.45])},
+        }
+        imu.draw_step_speed(ax, data)
+        labels = [ln.get_label() for ln in ax.lines if not ln.get_label().startswith('_')]
+        self.assertIn('foot-flat step speed', labels)
+        self.assertIn('mid-stance (peak swing)', labels)
+        plt.close(fig)
+
+        # Graceful when midstance_steps is omitted
+        fig2, ax2 = plt.subplots()
+        data2 = {k: v for k, v in data.items() if k != 'midstance_steps'}
+        imu.draw_step_speed(ax2, data2)
+        labels2 = [ln.get_label() for ln in ax2.lines if not ln.get_label().startswith('_')]
+        self.assertEqual(labels2, ['foot-flat step speed'])
+        plt.close(fig2)
+
+
 if __name__ == '__main__':
     unittest.main()

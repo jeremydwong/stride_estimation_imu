@@ -236,16 +236,22 @@ def draw_velocity(ax, data, ymax=FOOTSPEED_YMAX, legend=True):
 
 
 def draw_step_speed(ax, data, ymax=STEPSPEED_YMAX):
-    """Row 3: STEP speed (one point per step, at its landing), zero-anchored at
-    t=0 (the gait start, walker at rest). A step runs from one foot's
-    touchdown to the other foot's; its speed is how far the midpoint between
-    the two feet moved in that time (steps_from_strides). Never stride
-    speed."""
+    """Row 3: STEP speed (one point per step, at its end), zero-anchored at
+    t=0 (the gait start, walker at rest). Draws the standard start-of-foot-flat
+    step speed (purple circles) plus — when present in ``data['midstance_steps']``
+    — the mid-stance to mid-stance peak-swing speed overlay (teal squares)."""
     steps = data['steps']
     t_step = (steps['end_idx'] - data['t_ref']) * data['period']
     shade_pre_gait(ax)
     ax.plot(np.r_[0.0, t_step], np.r_[0.0, steps['frwd_speed']], 'o-',
-            color='tab:purple', lw=1.2, ms=6, mec='k', mew=0.4)
+            color='tab:purple', lw=1.2, ms=6, mec='k', mew=0.4,
+            label='foot-flat step speed')
+    ms = data.get('midstance_steps')
+    if ms is not None and len(ms.get('frwd_speed', [])):
+        t_ms = (ms['end_idx'] - data['t_ref']) * data['period']
+        ax.plot(np.r_[0.0, t_ms], np.r_[0.0, ms['frwd_speed']], 's--',
+                color='#008b8b', lw=1.3, ms=4.8, mec='#004d57', mew=0.45,
+                alpha=0.92, label='mid-stance (peak swing)')
     ax.axvline(0, color='k', lw=0.8, ls=':', alpha=0.6)
     ax.set_ylabel('step speed [m/s]')
     ax.set_ylim(0, ymax)
@@ -422,8 +428,9 @@ def draw_bout_block(axes5, data, ymax=(ACCEL_YMAX, FOOTSPEED_YMAX, STEPSPEED_YMA
     # below the step-speed row (under its x-label)
     handles, labels = ax_acc.get_legend_handles_labels()
     hv, lv = ax_vel.get_legend_handles_labels()
-    handles += hv; labels += lv
-    leg = ax_step.legend(handles, labels, fontsize=8, ncols=6, frameon=False,
+    hs, ls = ax_step.get_legend_handles_labels()
+    handles += hv + hs; labels += lv + ls
+    leg = ax_step.legend(handles, labels, fontsize=8, ncols=4, frameon=False,
                          loc='upper center', bbox_to_anchor=(0.5, -0.42))
     for line in leg.get_lines():          # thicker samples than the 0.6pt plots
         line.set_linewidth(1.8)

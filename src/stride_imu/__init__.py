@@ -8,6 +8,7 @@ from .apdm import (
 from .inertial import (
     WalkingBout, FootTrajectory, Strides, detect_quiet_periods, detect_walking_section, compute_position, stride_segmentation,
     steps_from_footfalls, steps_from_strides, touchdown_map, step_speed_choppiness,
+    midstance_steps_peak_swing,
     snug_start, snug_end,
     compute_position_two_imus, detect_walking_bouts, find_bouts_near_time
 )

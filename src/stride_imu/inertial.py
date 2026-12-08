@@ -1,6 +1,7 @@
 import numpy as np
 from typing import Tuple, Optional, Any, Dict, List
 from scipy.signal import find_peaks
+from scipy.ndimage import gaussian_filter1d
 from dataclasses import dataclass
 
 GRAVITY = 9.80297286843
@@ -1876,3 +1877,99 @@ def step_speed_choppiness(steps: Any) -> float:
     if spd.size < 5:
         return float(np.nan)
     return float(np.mean(np.abs(np.diff(spd[2:-1]))))
+
+
+def _interp_pos_xy(P: np.ndarray, idx_f: float) -> np.ndarray:
+    """Linearly interpolate horizontal (x, y) position at fractional sample index."""
+    n = len(P)
+    idx_f = float(np.clip(idx_f, 0.0, n - 1.0))
+    i0 = int(np.floor(idx_f))
+    i1 = min(i0 + 1, n - 1)
+    frac = idx_f - i0
+    return (1.0 - frac) * P[i0, :2] + frac * P[i1, :2]
+
+
+def _parabolic_peak(y: np.ndarray, k: int) -> float:
+    """Sub-sample parabolic refinement around local maximum k."""
+    if 0 < k < len(y) - 1:
+        y0, y1, y2 = float(y[k - 1]), float(y[k]), float(y[k + 1])
+        denom = y0 - 2.0 * y1 + y2
+        if denom < -1e-12:
+            delta = 0.5 * (y0 - y2) / denom
+            if abs(delta) <= 1.0:
+                return float(k) + delta
+    return float(k)
+
+
+def midstance_steps_peak_swing(
+    left_info: 'FootTrajectory',
+    right_info: 'FootTrajectory',
+    period: float,
+    start_snap: Optional[int] = None,
+    min_peak_speed: float = 0.75,
+    min_prominence: float = 0.45,
+    min_stride_s: float = 0.45,
+    smooth_s: float = 0.015,
+) -> Dict[str, Any]:
+    """Mid-stance to mid-stance step timing and speed via opposite-foot peak swing.
+
+    Each foot's swing velocity peak (``Vm`` local maximum after ``start_snap``)
+    marks mid-stance of the planted opposite foot — far from heel-strike impact
+    ringing and insensitive to loose-shoe footfall threshold delays.
+
+    For each consecutive opposite-foot peak pair ``[t_k, t_{k+1}]``, both feet
+    advance roughly half a stride (one starting its swing, the other finishing),
+    so the midpoint progression speed is:
+
+        frwd_speed = (|P_L[t_{k+1}] - P_L[t_k]| + |P_R[t_{k+1}] - P_R[t_k]|) / (2 * dt)
+
+    Because both feet contribute equally on every step in their own ZUPT frames,
+    small L/R scale differences do not create alternating step-to-step bias and
+    no cross-foot distance equalization is required.
+    """
+    min_dist = max(1, int(round(min_stride_s / period)))
+    sigma = smooth_s / period if smooth_s > 0 else 0.0
+    g = 0 if start_snap is None else int(start_snap)
+
+    peaks: List[Tuple[float, str, str]] = []
+    for side, info in (('left', left_info), ('right', right_info)):
+        vm = np.asarray(info.Vm, dtype=float)
+        if vm.size < 3:
+            continue
+        vm_s = gaussian_filter1d(vm, sigma=sigma) if sigma > 0.3 else vm
+        pks, _ = find_peaks(vm_s, height=min_peak_speed,
+                            prominence=min_prominence, distance=min_dist)
+        stance_foot = 'right' if side == 'left' else 'left'
+        for k in pks:
+            kf = _parabolic_peak(vm_s, int(k))
+            if kf > g:
+                peaks.append((kf, side, stance_foot))
+    peaks.sort(key=lambda x: x[0])
+
+    out: Dict[str, Any] = {
+        'swing_foot': [], 'stance_foot': [],
+        'start_idx': [], 'end_idx': [],
+        'time': [], 'frwd_speed': [],
+    }
+    P_L, P_R = left_info.P, right_info.P
+    n_same_foot_skips = 0
+    for (i0, sw0, _st0), (i1, sw1, st1) in zip(peaks, peaks[1:]):
+        if sw0 == sw1 or i1 <= i0:
+            if sw0 == sw1:
+                n_same_foot_skips += 1
+            continue
+        dt = max((i1 - i0) * period, period)
+        dL = float(np.linalg.norm(_interp_pos_xy(P_L, i1) - _interp_pos_xy(P_L, i0)))
+        dR = float(np.linalg.norm(_interp_pos_xy(P_R, i1) - _interp_pos_xy(P_R, i0)))
+        out['swing_foot'].append(sw1)
+        out['stance_foot'].append(st1)
+        out['start_idx'].append(i0)
+        out['end_idx'].append(i1)
+        out['time'].append(dt)
+        out['frwd_speed'].append((dL + dR) / (2.0 * dt))
+
+    result: Dict[str, Any] = {k: np.array(v) for k, v in out.items()}
+    result['peak_idx'] = np.array([p[0] for p in peaks], dtype=float)
+    result['peak_side'] = np.array([p[1] for p in peaks])
+    result['n_same_foot_skips'] = n_same_foot_skips
+    return result
