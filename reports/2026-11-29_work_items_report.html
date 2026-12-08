@@ -578,7 +578,7 @@ footer{
           <td><a href="#item-11">How strides become steps &amp; occasional choppy speeds elsewhere</a></td>
           <td class="mono">general</td>
           <td class="mono">quick/med → <strong>Doc + QC</strong></td>
-          <td><span class="tag ok">Done · Batch 2</span> Documented footfall-to-step pipeline (no longer uses strides) + exported <code>n_steps</code>, <code>n_same_foot_skips</code> &amp; <code>step_speed_chop_mps</code> QC columns</td>
+          <td><span class="tag ok">Done · Batch 2</span> Documented current start-of-foot-flat to start-of-foot-flat step scoring (not midstance, and no longer uses strides), explained why impact ringing causes alternating chop, and exported <code>n_steps</code>, <code>n_same_foot_skips</code> &amp; <code>step_speed_chop_mps</code> QC columns</td>
         </tr>
         <tr data-tier="low" data-status="done">
           <td><span class="chip low">Low</span></td>
@@ -1283,27 +1283,32 @@ footer{
     <div class="item-meta">
       <span><b>Data:</b> general (follow-up to <a href="#item-10">#10</a>)</span>
       <span><b>Doc notes:</b> Nov. 3, 2026</span>
-      <span><b>Files:</b> <code>src/stride_imu/inertial.py</code> (<code>steps_from_footfalls</code> L1607–1787, <code>touchdown_map</code> L1341)</span>
+      <span><b>Files:</b> <code>src/stride_imu/inertial.py</code> (<code>steps_from_footfalls</code> L1685–1865, <code>touchdown_map</code> L1361)</span>
     </div>
     <blockquote class="quote">"Follow up from Item 10. Can you please remind us how strides are turned into steps? Some Occasional choppy step velocity trajectories in other sessions/participants (only here and there)"</blockquote>
 
     <div class="cols2">
       <div class="box">
-        <h4>Plain-Language Explanation (Important Update: No Longer Uses Strides!)</h4>
+        <h4>What the Code Actually Does (Start-of-Foot-Flat to Start-of-Foot-Flat — Not Midstance)</h4>
         <ol>
-          <li><strong>Strides are no longer used for Brock bouts:</strong> Since Oct 3 (<code>afbf137</code>), <code>bout_sync_strides_steps()</code> calls <code>steps_from_footfalls()</code> directly (<code>steps_from_strides</code> is just a legacy wrapper).</li>
-          <li><strong>Touchdown detection:</strong> Each foot finds stance plateaus (<code>Wm &lt; 30°/s</code> &amp; <code>|‖A‖ − g| &lt; 1 m/s²</code>) and one footfall per stance; <code>touchdown_map()</code> bridges <code>&le; 0.15 s</code> blips and snaps each footfall to the <strong>start of its stationary plateau</strong>.</li>
-          <li><strong>Step pairing:</strong> Left and right touchdowns are merged chronologically (<code>L → R → L → R</code>), dropping the first-swinging foot's pre-walk stance and anchoring Step 1 at snug gait start <code>g</code>.</li>
-          <li><strong>Step speed formula:</strong> For each opposite-foot pair <code>[i0, i1]</code> with duration <code>dt = (i1 − i0) · period</code>:
+          <li><strong>Strides are no longer used:</strong> Since Oct 3 (<code>afbf137</code>), <code>bout_sync_strides_steps()</code> calls <code>steps_from_footfalls()</code> directly (<code>steps_from_strides</code> is just a legacy wrapper).</li>
+          <li><strong>Step boundaries are <em>start of foot-flat</em>, not heel-strike or midstance:</strong> For each foot, <code>foot_fall()</code> finds stationary plateaus where the shoe stops rotating and impacting (<code>Wm &lt; 30°/s</code> &amp; <code>|‖A‖ − g| &lt; 1 m/s²</code>). <code>touchdown_map()</code> bridges tiny <code>&le; 0.15 s</code> blips inside a plateau and snaps each contact to the <strong>first sample of that flat-stance plateau</strong> (roughly 50–100 ms after heel strike).</li>
+          <li><strong>Step pairing &amp; midpoint speed:</strong> Left and right foot-flat starts are merged chronologically (<code>L → R → L → R</code>), with Step 1 anchored at snug gait start <code>g</code>. For each opposite-foot interval <code>[i0, i1]</code> (<code>dt = (i1 − i0) · period</code>):
             <pre>step_speed = (‖P_L[i1] − P_L[i0]‖ + ‖P_R[i1] − P_R[i0]‖) / (2 · dt)</pre>
-            That is the true progression speed of the <strong>midpoint between both feet</strong> over that single step.</li>
+            Each foot's travel is measured in its own frame (no cross-foot drift in <code>step_speed</code>), and every landing — including the final stopping step — has a clean foot-flat onset.</li>
+          <li><strong>Why this can look choppy:</strong> Start-of-foot-flat sits right on the noisy landing-impact edge. If one shoe/sensor rings longer after landing (like <code>s05_s06</code> Person B's right shoe in <a href="#item-10">#10</a>), that foot's onset fires late every cycle — making one step duration artificially long and the next artificially short (alternating sawtooth chop).</li>
         </ol>
       </div>
       <div class="done-panel">
-        <h4>How We Addressed It — Documented &amp; Exported QC Metrics (Batch 2)</h4>
+        <h4>What We Kept vs. Future True-Midstance Options (Batch 2)</h4>
         <ol>
-          <li>Clarified and preserved the standard <code>steps_from_footfalls()</code> pipeline (gyro+accel stance plateaus → <code>touchdown_map()</code> start ticks → alternating <code>L→R→L→R</code> pairing → midpoint step speed).</li>
-          <li>Added <code>step_speed_choppiness()</code> in <code>src/stride_imu/inertial.py</code> and surfaced <strong><code>n_steps</code></strong>, <strong><code>n_same_foot_skips</code></strong>, and <strong><code>step_speed_chop_mps</code></strong> directly in <code>add_gait_timing()</code> / aligned CSVs so any choppy bout stands out automatically for inspection or per-foot <code>FOOTFALL_OVERRIDES</code> (<a href="#item-10">#10</a>).</li>
+          <li><strong>Kept current start-of-foot-flat pipeline + added QC visibility:</strong> Left standard gyro+accel footfall detection unchanged globally (using opt-in <code>FOOTFALL_OVERRIDES</code> for loose shoes in <a href="#item-10">#10</a>) and exported <strong><code>n_steps</code></strong>, <strong><code>n_same_foot_skips</code></strong>, and <strong><code>step_speed_chop_mps</code></strong> in the aligned CSVs so choppy bouts flag themselves automatically.</li>
+          <li><strong>If we later want true midstance scoring instead</strong> (worth considering if choppiness recurs across sessions):
+            <ul>
+              <li><em>Opposite-foot peak swing speed</em> (midstance proxy): immune to landing-impact ringing, though the final stopping step has no opposite swing after it and sampling the swinging foot's position near 4.5 m/s requires care.</li>
+              <li><em>Equalized forward-position crossings</em> (<code>fwd_L == fwd_R</code>): exact geometric midstance and naturally smooth in steady walking, though it requires equalizing total L/R ZUPT distance first (so 2–4% scale drift doesn't bias crossings) plus special handling for Step 1 and stopping.</li>
+            </ul>
+          </li>
         </ol>
       </div>
     </div>
