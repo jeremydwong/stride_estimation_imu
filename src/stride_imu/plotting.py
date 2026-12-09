@@ -309,6 +309,63 @@ def overhead_travel(data):
     return out
 
 
+def _rotated_overhead_xy(data, side):
+    """Return ``(rx, ry, gi, end_i)`` for one foot, rotated about its snug start
+    so its direction of travel (start -> farthest walking footfall) points +Y,
+    with Y=0 at the snug gait start and lateral offset ``±initial_separation/2``.
+    Returns ``None`` if no track exists."""
+    span = _overhead_span(data, side)
+    if span is None:
+        return None
+    xy, gi, end_i, _ = span
+    sep = float(data.get('initial_separation', 0.2))
+    sign = -1.0 if side == 'left' else +1.0
+    start = xy[gi].copy()
+    d = xy[end_i] - start
+    alpha = np.pi / 2 - np.arctan2(d[1], d[0])   # d = (lateral, forward)
+    c, s = np.cos(alpha), np.sin(alpha)
+    rel = xy - start
+    rx = rel[:, 0] * c - rel[:, 1] * s + sign * sep / 2.0
+    ry = rel[:, 0] * s + rel[:, 1] * c
+    return rx, ry, gi, end_i
+
+
+def draw_forward_distance(ax, data, expected_m=None):
+    """Row 4: Forward distance Y [m] over time (repeated-sigmoid step curves)
+    for both feet, using the exact same per-foot walking-axis rotation and
+    Y=0 snug-start zeroing as ``draw_overhead()``."""
+    steps = data['steps']
+    period = float(data['period'])
+    t_ref = int(data['t_ref'])
+    shade_pre_gait(ax)
+    fy_all = []
+    for side in ['left', 'right']:
+        rot = _rotated_overhead_xy(data, side)
+        if rot is None:
+            continue
+        _rx, ry, gi, _end_i = rot
+        t = (np.arange(len(ry)) - t_ref) * period
+        fy_all.append(ry[gi:])
+        ax.plot(t[gi:], ry[gi:], lw=1.3, color=side_color[side], alpha=0.9)
+        sel = steps['leading_foot'] == side
+        li = steps['end_idx'][sel].astype(int)
+        li = li[(li >= gi) & (li < len(ry))]
+        if len(li):
+            ax.plot(t[li], ry[li], 'o', color=side_color[side], ms=4.5,
+                    mec='k', mew=0.4, ls='None')
+    if expected_m is not None and np.isfinite(expected_m):
+        ax.axhline(expected_m, color=PRE_GAIT_COLOR, lw=1.1, ls='--', zorder=0)
+    ax.axvline(0, color='k', lw=0.8, ls=':', alpha=0.6)
+    if fy_all:
+        ymax = max(float(f.max()) for f in fy_all)
+        if expected_m is not None and np.isfinite(expected_m):
+            ymax = max(ymax, float(expected_m))
+        ymin = min(float(f.min()) for f in fy_all)
+        ax.set_ylim(min(-0.15, ymin - 0.1), ymax * 1.08)
+    ax.set_ylabel('forward Y [m]')
+    ax.grid(alpha=0.3)
+
+
 def draw_overhead(ax, data, lat_lim=1.0, equal=False, legend=True,
                   expected_m=None):
     """Top-down foot-position map. Each foot is rotated INDEPENDENTLY so its
@@ -332,26 +389,14 @@ def draw_overhead(ax, data, lat_lim=1.0, equal=False, legend=True,
     Y runs from the start (~0) up to 1.10x the furthest forward point (or the
     target, whichever is further)."""
     steps = data['steps']
-    snap, sfoot = steps.get('start_snap'), steps.get('start_snap_foot')
-    sep = float(data.get('initial_separation', 0.2))
-    g = int(snap) if snap is not None else 0      # snug sample (synced: same for both)
-    sign = {'left': -1.0, 'right': +1.0}          # left drawn left, right drawn right
+    sfoot = steps.get('start_snap_foot')
     fy_all = []
     for side in ['left', 'right']:
-        span = _overhead_span(data, side)         # [lateral, forward] common frame
-        if span is None:
+        rot = _rotated_overhead_xy(data, side)
+        if rot is None:
             continue
-        xy, gi, end_i, _ = span                   # end = farthest walking footfall
+        rx, ry, gi, _end_i = rot
         ff = data['sides'][side].get('ff_idx')
-        start = xy[gi].copy()
-        d = xy[end_i] - start
-        # rotate about the snug start so d (start->end) points +Y, then offset the
-        # start to (+/- sep/2, 0): forward Y=0 at gait start, feet sep apart.
-        alpha = np.pi / 2 - np.arctan2(d[1], d[0])   # d = (lateral, forward)
-        c, s = np.cos(alpha), np.sin(alpha)
-        rel = xy - start
-        rx = rel[:, 0] * c - rel[:, 1] * s + sign[side] * sep / 2.0
-        ry = rel[:, 0] * s + rel[:, 1] * c
         # clip the drawn path at the snug start: pre-snug stance drift is
         # exactly what the snug removes, so it never appears in the view
         fy_all.append(ry[gi:])
@@ -392,25 +437,29 @@ def draw_overhead(ax, data, lat_lim=1.0, equal=False, legend=True,
 def make_bout_axes(fig, subspec):
     """Lay out one bout inside `subspec`: TWO tall overhead foot-position
     panels on the left (equal-scale narrow strip, then a fixed ±2 m wide view)
-    and accel / foot speed / step speed stacked on the right half.
-    Returns (ax_overhead_equal, ax_overhead_wide, ax_accel, ax_vel, ax_step)."""
-    gs = subspec.subgridspec(3, 3, width_ratios=[0.40, 0.40, 1.0],
-                             wspace=0.32, hspace=0.12)
+    and accel / foot speed / step speed / forward distance stacked on the right.
+    Returns (ax_overhead_equal, ax_overhead_wide, ax_accel, ax_vel, ax_step, ax_dist)."""
+    gs = subspec.subgridspec(4, 3, width_ratios=[0.40, 0.40, 1.0],
+                             wspace=0.32, hspace=0.14)
     ax_over_eq = fig.add_subplot(gs[:, 0])
     ax_over_wide = fig.add_subplot(gs[:, 1])
     ax_acc = fig.add_subplot(gs[0, 2])
     ax_vel = fig.add_subplot(gs[1, 2], sharex=ax_acc)
     ax_step = fig.add_subplot(gs[2, 2], sharex=ax_acc)
-    return ax_over_eq, ax_over_wide, ax_acc, ax_vel, ax_step
+    ax_dist = fig.add_subplot(gs[3, 2], sharex=ax_acc)
+    return ax_over_eq, ax_over_wide, ax_acc, ax_vel, ax_step, ax_dist
 
 
-def draw_bout_block(axes5, data, ymax=(ACCEL_YMAX, FOOTSPEED_YMAX, STEPSPEED_YMAX),
+def draw_bout_block(axes, data, ymax=(ACCEL_YMAX, FOOTSPEED_YMAX, STEPSPEED_YMAX),
                     expected_m=None):
     """Fill one bout's axes (from make_bout_axes) — the SAME walk drawn twice
-    (true scale ±1 m, and lateral stretched ±2 m), then accel/|V|/step.
-    ymax = (accel, foot speed, step speed) y-axis ceilings; expected_m = the
-    trial's target distance (dashed line on both overheads)."""
-    ax_over_eq, ax_over_wide, ax_acc, ax_vel, ax_step = axes5
+    (true scale ±1 m, and lateral stretched ±2 m), then accel / |V| / step speed
+    / forward distance. Accepts either a 6-tuple (with ax_dist) or legacy 5-tuple."""
+    if len(axes) == 6:
+        ax_over_eq, ax_over_wide, ax_acc, ax_vel, ax_step, ax_dist = axes
+    else:
+        ax_over_eq, ax_over_wide, ax_acc, ax_vel, ax_step = axes
+        ax_dist = None
     draw_overhead(ax_over_eq, data, lat_lim=1.0, equal=True, legend=False,
                   expected_m=expected_m)
     draw_overhead(ax_over_wide, data, lat_lim=2.0, expected_m=expected_m)
@@ -423,15 +472,23 @@ def draw_bout_block(axes5, data, ymax=(ACCEL_YMAX, FOOTSPEED_YMAX, STEPSPEED_YMA
     draw_step_speed(ax_step, data, ymax[2])
     ax_acc.tick_params(labelbottom=False)     # shared x: only label the bottom plot
     ax_vel.tick_params(labelbottom=False)
-    ax_step.set_xlabel('time from snug gait start [s]')
+    if ax_dist is not None:
+        draw_forward_distance(ax_dist, data, expected_m=expected_m)
+        ax_step.tick_params(labelbottom=False)
+        ax_bottom = ax_dist
+        leg_y = -0.52
+    else:
+        ax_bottom = ax_step
+        leg_y = -0.42
+    ax_bottom.set_xlabel('time from snug gait start [s]')
     # one combined legend for the whole right column, OUTSIDE the frames,
-    # below the step-speed row (under its x-label)
+    # below the bottom time-series row (under its x-label)
     handles, labels = ax_acc.get_legend_handles_labels()
     hv, lv = ax_vel.get_legend_handles_labels()
     hs, ls = ax_step.get_legend_handles_labels()
     handles += hv + hs; labels += lv + ls
-    leg = ax_step.legend(handles, labels, fontsize=8, ncols=4, frameon=False,
-                         loc='upper center', bbox_to_anchor=(0.5, -0.42))
+    leg = ax_bottom.legend(handles, labels, fontsize=8, ncols=4, frameon=False,
+                           loc='upper center', bbox_to_anchor=(0.5, leg_y))
     for line in leg.get_lines():          # thicker samples than the 0.6pt plots
         line.set_linewidth(1.8)
 

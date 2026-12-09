@@ -2576,7 +2576,7 @@ def _build_inspect_figure(feet, aligned, trial, rep=None, session_tag='',
     # sections / at the bottom: the last block's hanging legend (+ the button
     # strip when interactive). Manual placement: constrained_layout collapses
     # with >2 nested bout blocks.
-    ov_h, head_h, block_h, gap_h = 1.6, 1.75, 5.4, 1.6
+    ov_h, head_h, block_h, gap_h = 1.6, 1.75, 6.6, 1.6
     ov_pad = 0.6          # above each overview: rep title + sample-index axis
     bottom_in = 1.25 if interactive else 0.8
     sections = [grp for _, grp in rows.groupby('rep', sort=True)]

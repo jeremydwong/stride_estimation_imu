@@ -36,12 +36,12 @@ class ExperimentalTrackTests(unittest.TestCase):
     def test_legacy_ablation_matches_existing_mechanization(self):
         rng=np.random.default_rng(17);dt=1/128
         W=rng.normal(0,.001,(512,3));A=rng.normal(0,.04,(512,3))+[.4,-.2,-GRAVITY]
-        old=compute_position(W,A,dt)
+        old=compute_position(W,A,dt,init_tilt=False)
         new=compute_position_experimental(W,A,dt,tilt_method='legacy')
         for name in vars(old):
             np.testing.assert_allclose(getattr(old,name),getattr(new,name),atol=1e-12,rtol=1e-12,err_msg=name)
         # Document the legacy no-op switch; don't silently change existing runs.
-        np.testing.assert_array_equal(old.P,compute_position(W,A,dt,USE_KF=0).P)
+        np.testing.assert_array_equal(old.P,compute_position(W,A,dt,USE_KF=0,init_tilt=False).P)
 
     def test_supplied_contacts_and_real_off_switch(self):
         W=np.zeros((128,3));A=np.tile([1.,0.,-np.sqrt(GRAVITY**2-1)],(128,1))

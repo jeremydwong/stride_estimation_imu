@@ -371,5 +371,55 @@ class MidstancePeakSwingTests(unittest.TestCase):
         plt.close(fig2)
 
 
+class InitialTiltAndForwardDistanceTests(unittest.TestCase):
+    """Initial gravity tilt alignment (no standing-foot backward drift) & 4th SVG subplot."""
+
+    def test_pitched_stationary_foot_has_no_backward_drift(self):
+        # Simulate a shoe-mounted IMU pitched 15 deg at rest for 2.0 s (like the
+        # non-stepping first foot waiting through the other foot's first step).
+        period = 1.0 / 128.0
+        n = int(2.0 / period)
+        pitch = np.radians(15.0)
+        roll = np.radians(7.0)
+        R_true = I.qua2rot(I.eul2qua(np.array([[roll, pitch, 0.0]]))[0])
+        g_body = R_true.T @ np.array([0.0, 0.0, -I.GRAVITY])
+        W = np.zeros((n, 3))
+        A = np.tile(g_body, (n, 1))
+
+        # Old flat start [1,0,0,0] creates a large spurious velocity/position drift
+        flat = I.compute_position(W, A, period, init_tilt=False)
+        # Fixed gravity-leveled start eliminates it completely
+        leveled = I.compute_position(W, A, period, init_tilt=True)
+        self.assertGreater(float(np.max(flat.Vm)), 0.05)
+        self.assertLess(float(np.max(leveled.Vm)), 1e-6)
+        self.assertLess(float(np.max(np.linalg.norm(leveled.P[:, :2], axis=1))), 1e-6)
+
+    def test_make_bout_axes_includes_forward_distance_subplot(self):
+        import matplotlib
+        matplotlib.use('Agg')
+        import matplotlib.pyplot as plt
+        fig = plt.figure(figsize=(10, 6))
+        gs = fig.add_gridspec(1, 1)
+        axes = imu.make_bout_axes(fig, gs[0])
+        self.assertEqual(len(axes), 6)
+        ax_dist = axes[5]
+        n = 100
+        y = np.linspace(0.0, 5.0, n)
+        data = {
+            'period': 0.05, 't_ref': 10, 'initial_separation': 0.2,
+            'sides': {'left': {'ff_idx': np.array([10, 50, 90])},
+                      'right': {'ff_idx': np.array([10, 30, 70, 95])}},
+            'steps': {'start_snap': 10, 'start_snap_foot': 'left',
+                      'leading_foot': np.array(['right', 'left']),
+                      'end_idx': np.array([50, 90]),
+                      'left_xyz': np.column_stack([np.zeros(n), y, np.zeros(n)]),
+                      'right_xyz': np.column_stack([np.zeros(n), y, np.zeros(n)])},
+        }
+        imu.draw_forward_distance(ax_dist, data, expected_m=5.0)
+        self.assertEqual(ax_dist.get_ylabel(), 'forward Y [m]')
+        self.assertGreaterEqual(len(ax_dist.lines), 4)
+        plt.close(fig)
+
+
 if __name__ == '__main__':
     unittest.main()

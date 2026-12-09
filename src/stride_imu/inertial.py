@@ -430,7 +430,7 @@ def zero_velocity_updates(i: int, FF: np.ndarray, An: np.ndarray, Anz: np.ndarra
     return last_footfall
 
 
-def compute_position(W: np.ndarray, A: np.ndarray, period: float, USE_KF: int = 1, W_FF: Optional[float] = None, A_FF: Optional[float] = None, T_FF: Optional[float] = None, MAX_T_FF: Optional[float] = None, FF: Optional[np.ndarray] = None) -> 'FootTrajectory':
+def compute_position(W: np.ndarray, A: np.ndarray, period: float, USE_KF: int = 1, W_FF: Optional[float] = None, A_FF: Optional[float] = None, T_FF: Optional[float] = None, MAX_T_FF: Optional[float] = None, FF: Optional[np.ndarray] = None, init_tilt: bool = True) -> 'FootTrajectory':
     """Perform inertial mechanization on a single foot IMU recording.
 
     Integrates angular velocity to track orientation (as quaternions),
@@ -489,8 +489,24 @@ def compute_position(W: np.ndarray, A: np.ndarray, period: float, USE_KF: int = 
     # initialize default last footfall happened at time 0.
     last_footfall = 0
 
-    #kalman filter init
-    quaternion[0, :],P,Q,R = kalman_filter_tilt(period,None, None ,None, None)
+    # Kalman filter init: initialize roll/pitch from gravity at rest (zero yaw)
+    # rather than flat [1, 0, 0, 0]. A shoe-mounted IMU typically starts pitched
+    # 10-18 deg; starting flat leaks ~2 m/s^2 of horizontal gravity while the
+    # tilt KF slowly converges, which ZUPT turns into ~10-15 cm of backward
+    # drift on the non-stepping first foot.
+    q_flat, P, Q, R = kalman_filter_tilt(period, None, None, None, None)
+    if init_tilt:
+        if stationary_periods is not None and stationary_periods[0]:
+            nonstat = np.where(~stationary_periods)[0]
+            end_run = int(nonstat[0]) if nonstat.size else N
+            phi0, th0 = acc_tilt(np.mean(A[:end_run], axis=0, keepdims=True))
+            quaternion[0, :] = eul2qua(
+                np.array([[float(phi0[0]), float(th0[0]), 0.0]]))[0]
+        else:
+            quaternion[0, :] = eul2qua(
+                np.array([[float(accel_phi[0]), float(accel_theta[0]), 0.0]]))[0]
+    else:
+        quaternion[0, :] = q_flat
     # The loop below starts at i=1, so without this An[0] stays [0,0,0]. Over the
     # short first-stride ZUPT window (often ~8-12 samples) that single zero biases
     # the gravity estimate ~10% low (|g|: 9.803*(n-1)/n) and injects a spurious
