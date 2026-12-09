@@ -330,13 +330,26 @@ def _rotated_overhead_xy(data, side):
     return rx, ry, gi, end_i
 
 
-def draw_forward_distance(ax, data, expected_m=None):
+def draw_forward_distance(ax, data, expected_m=None, midstance_steps=None):
     """Row 4: Forward distance Y [m] over time (repeated-sigmoid step curves)
     for both feet, using the exact same per-foot walking-axis rotation and
-    Y=0 snug-start zeroing as ``draw_overhead()``."""
+    Y=0 snug-start zeroing as ``draw_overhead()``.
+
+    Small circles mark each foot's foot-flat landing (start of plateau). When
+    ``midstance_steps`` (or ``data['midstance_steps']``) is available, teal
+    squares mark the opposite foot's peak swing speed directly on the stance
+    foot's curve so you can verify by eye that peak swing lands at midstance.
+    """
     steps = data['steps']
     period = float(data['period'])
     t_ref = int(data['t_ref'])
+    ms = data.get('midstance_steps') if midstance_steps is None else midstance_steps
+    peak_idx = (np.asarray(ms['peak_idx'], dtype=float)
+                if ms is not None and 'peak_idx' in ms and 'peak_side' in ms
+                else np.array([], dtype=float))
+    peak_side = (np.asarray(ms['peak_side'])
+                 if ms is not None and 'peak_idx' in ms and 'peak_side' in ms
+                 else np.array([], dtype=str))
     shade_pre_gait(ax)
     fy_all = []
     for side in ['left', 'right']:
@@ -344,15 +357,25 @@ def draw_forward_distance(ax, data, expected_m=None):
         if rot is None:
             continue
         _rx, ry, gi, _end_i = rot
-        t = (np.arange(len(ry)) - t_ref) * period
+        idx = np.arange(len(ry), dtype=float)
+        t = (idx - t_ref) * period
         fy_all.append(ry[gi:])
         ax.plot(t[gi:], ry[gi:], lw=1.3, color=side_color[side], alpha=0.9)
         sel = steps['leading_foot'] == side
         li = steps['end_idx'][sel].astype(int)
         li = li[(li >= gi) & (li < len(ry))]
         if len(li):
-            ax.plot(t[li], ry[li], 'o', color=side_color[side], ms=4.5,
-                    mec='k', mew=0.4, ls='None')
+            ax.plot(t[li], ry[li], 'o', color=side_color[side], ms=2.3,
+                    mec='k', mew=0.3, ls='None')
+        if peak_idx.size:
+            opp = 'right' if side == 'left' else 'left'
+            pks = peak_idx[peak_side == opp]
+            pks = pks[(pks >= gi) & (pks <= len(ry) - 1)]
+            if pks.size:
+                t_pk = (pks - t_ref) * period
+                y_pk = np.interp(pks, idx, ry)
+                ax.plot(t_pk, y_pk, 's', color='#008b8b', ms=3.2,
+                        mec='#004d57', mew=0.35, ls='None', zorder=5)
     if expected_m is not None and np.isfinite(expected_m):
         ax.axhline(expected_m, color=PRE_GAIT_COLOR, lw=1.1, ls='--', zorder=0)
     ax.axvline(0, color='k', lw=0.8, ls=':', alpha=0.6)

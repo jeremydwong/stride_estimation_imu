@@ -417,7 +417,18 @@ class InitialTiltAndForwardDistanceTests(unittest.TestCase):
         }
         imu.draw_forward_distance(ax_dist, data, expected_m=5.0)
         self.assertEqual(ax_dist.get_ylabel(), 'forward Y [m]')
-        self.assertGreaterEqual(len(ax_dist.lines), 4)
+        n_without_ms = len(ax_dist.lines)
+        self.assertGreaterEqual(n_without_ms, 4)
+        # Landing circles should be small (~2.3 pt, half original radius)
+        circle_sizes = [ln.get_markersize() for ln in ax_dist.lines if ln.get_marker() == 'o']
+        self.assertTrue(circle_sizes and all(s <= 2.5 for s in circle_sizes))
+
+        # Passing optional midstance_steps overlays opposite-foot peak-swing squares
+        ax_dist.clear()
+        ms = {'peak_idx': np.array([30.0, 70.0]), 'peak_side': np.array(['right', 'left'])}
+        imu.draw_forward_distance(ax_dist, data, expected_m=5.0, midstance_steps=ms)
+        sq_lines = [ln for ln in ax_dist.lines if ln.get_marker() == 's']
+        self.assertEqual(len(sq_lines), 2)
         plt.close(fig)
 
 
