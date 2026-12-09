@@ -490,7 +490,7 @@ footer{
           <td><a href="#item-8">Export step velocity &amp; fore-aft displacement trajectories</a></td>
           <td class="mono">general</td>
           <td class="mono">quick/med → <strong>~1–2 hr</strong></td>
-          <td><span class="tag ok">Done · Batch 1</span> Added <code>export_step_and_trajectory_tables()</code> writing <code>_steps.csv</code> (with step-0 anchor) &amp; 128 Hz <code>_trajectories.csv.gz</code></td>
+          <td><span class="tag ok">Done · Batch 1</span> Added <code>export_step_and_trajectory_tables()</code> writing <code>_steps.csv</code> (with step-0 anchor) &amp; 128 Hz <code>_trajectories.csv</code> (optional <code>traj_fmt='csv.gz'</code>)</td>
         </tr>
         <tr data-tier="medhigh" data-status="done">
           <td><span class="chip medhigh">Med-High</span></td>
@@ -691,8 +691,8 @@ footer{
         <h4>How We Addressed It — Implemented &amp; Verified (Batch 1)</h4>
         <ol>
           <li>Added <code>export_step_and_trajectory_tables(feet, aligned, out_dir, session_tag, ...)</code> in <code>src/brock_functions.py</code> and wired it into <code>notebooks/demo_brock_s07_s08_auto.ipynb</code> (Sections E &amp; H).</li>
-          <li>Writes <code>brock_&lt;tag&gt;_steps.csv</code> (with a <code>step_num=0</code> zero-anchor row at <code>t=0</code> plus per-step speed, length, width, <code>pct_time</code>, <code>pct_dist</code>) and <code>brock_&lt;tag&gt;_trajectories.csv.gz</code> (128 Hz, clipped <code>t_s &ge; 0</code>, rotated identically to <code>draw_overhead()</code> so <code>fwd_m</code> matches <code>walked_m</code>).</li>
-          <li>Defaulted compressed trajectory format to <code>.csv.gz</code> (works out of the box without <code>pyarrow</code>; <code>traj_fmt='parquet'</code> still supported if installed). Verified via unit tests + real <code>s07_s08</code> export reload below.</li>
+          <li>Writes <code>brock_&lt;tag&gt;_steps.csv</code> (with a <code>step_num=0</code> zero-anchor row at <code>t=0</code> plus per-step speed, length, width, <code>pct_time</code>, <code>pct_dist</code>) and <code>brock_&lt;tag&gt;_trajectories.csv</code> (128 Hz, clipped <code>t_s &ge; 0</code>, rotated identically to <code>draw_overhead()</code> so <code>fwd_m</code> matches <code>walked_m</code>).</li>
+          <li>Defaults to plain uncompressed <code>.csv</code> so students can open it directly without macOS Archive Utility quirks; optional <code>traj_fmt='csv.gz'</code> or <code>'parquet'</code> remain available. Verified via unit tests + real <code>s07_s08</code> export reload below.</li>
         </ol>
       </div>
     </div>
@@ -1175,7 +1175,7 @@ footer{
         <ol>
           <li><strong>Placeholder rows preserved (never deleted):</strong> Extended <code>save_manual_windows()</code> and <code>apply_manual_rescore()</code> with backward-compatible <code>action</code> (<code>rescore | unmatch | exclude</code>) and <code>note</code> columns.</li>
           <li><strong>Clean exclusion API:</strong> Added <code>scoring.exclude(trial, rep, person, reason='...')</code> (exposed as <code>EXCLUDE = []</code> right next to <code>UNMATCH</code> in notebook G4). Clears all outcome metrics to <code>NaN</code>/<code>pd.NA</code> while keeping condition &amp; participant IDs intact, and sets <code>qc_status = 'excluded'</code> + <code>qc_note</code>.</li>
-          <li><strong>Clean downstream filtering:</strong> <code>apply_manual_rescore()</code> emits <code>qc_status</code> (<code>ok | manual_rescored | missed | excluded</code>) and <code>qc_note</code> on every row, and <code>export_step_and_trajectory_tables()</code> automatically omits <code>excluded</code>/<code>missed</code> bouts from <code>_steps.csv</code> &amp; <code>_trajectories.csv.gz</code>.</li>
+          <li><strong>Clean downstream filtering:</strong> <code>apply_manual_rescore()</code> emits <code>qc_status</code> (<code>ok | manual_rescored | missed | excluded</code>) and <code>qc_note</code> on every row, and <code>export_step_and_trajectory_tables()</code> automatically omits <code>excluded</code>/<code>missed</code> bouts from <code>_steps.csv</code> &amp; <code>_trajectories.csv</code>.</li>
         </ol>
       </div>
     </div>
@@ -1439,7 +1439,7 @@ footer{
       <ul>
         <li>Carried <code>pose</code>, <code>session</code>, <code>imu_person</code>, and <code>participant_id</code> through <code>expected_bouts()</code> &amp; <code>assign_walkers_by_protocol()</code>.</li>
         <li>Updated SVG suptitles (#6), changed the top overview's colored background highlight to match the actual analyzed walk instead of raw button clicks (#12), added bold white-boxed participant labels (#13, #15), and labeled <code>Snug start</code> explicitly (#3).</li>
-        <li>Added <code>export_step_and_trajectory_tables()</code> writing <code>_steps.csv</code> &amp; <code>_trajectories.csv.gz</code> (#8).</li>
+        <li>Added <code>export_step_and_trajectory_tables()</code> writing <code>_steps.csv</code> &amp; <code>_trajectories.csv</code> (#8).</li>
       </ul>
     </div>
     <div class="batch" style="--b:var(--accent)">

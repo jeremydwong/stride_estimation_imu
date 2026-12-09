@@ -2064,7 +2064,7 @@ def _rotated_foot_xy(res, side):
 
 
 def export_step_and_trajectory_tables(feet, aligned, out_dir, session_tag,
-                                      resnug=True, traj_fmt='csv.gz',
+                                      resnug=True, traj_fmt='csv',
                                       initial_separation=0.2,
                                       anchor_mode='firstonly'):
     """Export per-step speed/displacement and continuous 128 Hz trajectory tables.
@@ -2078,7 +2078,8 @@ def export_step_and_trajectory_tables(feet, aligned, out_dir, session_tag,
       1. `brock_<session_tag>_steps.csv`: one zero-anchor row (`step_num=0`)
          plus one row per step (`step_num=1..N`).
       2. `brock_<session_tag>_trajectories.<traj_fmt>`: continuous trajectory
-         clipped to `t >= 0` (`traj_fmt` in {'csv.gz', 'csv', 'parquet'}).
+         clipped to `t >= 0` (`traj_fmt` in {'csv', 'csv.gz', 'parquet'};
+         default plain uncompressed `'csv'`, pass `'csv.gz'` to gzip).
 
     Returns {'steps_path', 'trajectories_path', 'steps_df', 'trajectories_df'}.
     """

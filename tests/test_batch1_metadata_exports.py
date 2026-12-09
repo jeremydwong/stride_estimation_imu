@@ -490,12 +490,12 @@ class StepAndTrajectoryExportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, \
              patch.object(bf, 'bout_sync_strides_steps', return_value=res):
             out = bf.export_step_and_trajectory_tables(
-                feet, aligned, d, 's07_s08', traj_fmt='csv.gz')
+                feet, aligned, d, 's07_s08')
             self.assertTrue(os.path.exists(out['steps_path']))
             self.assertTrue(os.path.exists(out['trajectories_path']))
             self.assertTrue(out['steps_path'].endswith('brock_s07_s08_steps.csv'))
             self.assertTrue(
-                out['trajectories_path'].endswith('brock_s07_s08_trajectories.csv.gz'))
+                out['trajectories_path'].endswith('brock_s07_s08_trajectories.csv'))
 
             # Reload from disk to verify serialization
             steps = pd.read_csv(out['steps_path'], keep_default_na=True)
@@ -555,11 +555,12 @@ class StepAndTrajectoryExportTests(unittest.TestCase):
                 traj['mid_speed_mps'],
                 0.5 * (traj['left_speed_mps'] + traj['right_speed_mps']))
 
-            # Also verify plain 'csv' format works and bad traj_fmt raises
-            out_csv = bf.export_step_and_trajectory_tables(
-                feet, aligned, d, 's07_s08', traj_fmt='csv')
-            self.assertTrue(os.path.exists(out_csv['trajectories_path']))
-            self.assertEqual(len(pd.read_csv(out_csv['trajectories_path'])), 401)
+            # Also verify optional 'csv.gz' format works and bad traj_fmt raises
+            out_gz = bf.export_step_and_trajectory_tables(
+                feet, aligned, d, 's07_s08', traj_fmt='csv.gz')
+            self.assertTrue(out_gz['trajectories_path'].endswith('.csv.gz'))
+            self.assertTrue(os.path.exists(out_gz['trajectories_path']))
+            self.assertEqual(len(pd.read_csv(out_gz['trajectories_path'])), 401)
             with self.assertRaises(ValueError):
                 bf.export_step_and_trajectory_tables(
                     feet, aligned, d, 's07_s08', traj_fmt='xlsx')
