@@ -477,6 +477,17 @@ class StepAndTrajectoryExportTests(unittest.TestCase):
         feet = _make_fake_feet()
         res = _make_fake_bout_res(t0_abs=1200, end_abs=1600, j0=1100, period=0.01,
                                   angle_deg=35.0)
+        res['midstance_steps'] = {
+            'stance_foot': np.array(['right', 'left', 'right']),
+            'swing_foot': np.array(['left', 'right', 'left']),
+            'start_idx': np.array([150.0, 230.0, 320.0]),
+            'end_idx': np.array([230.0, 320.0, 410.0]),
+            'time': np.array([0.80, 0.90, 0.90]),
+            'frwd_speed': np.array([1.10, 1.32, 1.24]),
+            'peak_idx': np.array([150.0, 230.0, 320.0, 410.0]),
+            'peak_side': np.array(['right', 'left', 'right', 'left']),
+            'n_same_foot_skips': 0,
+        }
         expected_walked = imu.overhead_travel(res)['mean']
         aligned = pd.DataFrame(dict(
             session=['s07_s08', 's07_s08'],
@@ -492,13 +503,17 @@ class StepAndTrajectoryExportTests(unittest.TestCase):
             out = bf.export_step_and_trajectory_tables(
                 feet, aligned, d, 's07_s08')
             self.assertTrue(os.path.exists(out['steps_path']))
+            self.assertTrue(os.path.exists(out['peak_opp_vel_steps_path']))
             self.assertTrue(os.path.exists(out['trajectories_path']))
             self.assertTrue(out['steps_path'].endswith('brock_s07_s08_steps.csv'))
+            self.assertTrue(out['peak_opp_vel_steps_path'].endswith(
+                'brock_s07_s08_steps_peak_opp_vel.csv'))
             self.assertTrue(
                 out['trajectories_path'].endswith('brock_s07_s08_trajectories.csv'))
 
             # Reload from disk to verify serialization
             steps = pd.read_csv(out['steps_path'], keep_default_na=True)
+            ms_steps = pd.read_csv(out['peak_opp_vel_steps_path'], keep_default_na=True)
             traj = pd.read_csv(out['trajectories_path'])
 
             expected_step_cols = [
@@ -508,15 +523,39 @@ class StepAndTrajectoryExportTests(unittest.TestCase):
                 'step_speed_mps', 'step_length_m', 'step_width_m', 'mid_fwd_m',
                 'pct_time', 'pct_dist',
             ]
+            expected_ms_cols = [
+                'session', 'trial', 'rep', 'bout', 'participant_id', 'imu_person',
+                'distance_m', 'package', 'pose', 'manual',
+                'step_num', 'stance_foot', 'swing_foot', 't_start_s', 't_end_s',
+                'step_time_s', 'step_speed_mps', 'mid_fwd_m', 'pct_time', 'pct_dist',
+            ]
             expected_traj_cols = [
                 'session', 'trial', 'rep', 'bout', 'participant_id', 'imu_person',
                 'distance_m', 'package', 'pose', 'manual',
                 't_s', 'left_fwd_m', 'right_fwd_m', 'mid_fwd_m',
                 'left_lat_m', 'right_lat_m',
                 'left_speed_mps', 'right_speed_mps', 'mid_speed_mps',
+                'left_peak_opp_vel', 'right_peak_opp_vel',
             ]
             self.assertEqual(list(steps.columns), expected_step_cols)
+            self.assertEqual(list(ms_steps.columns), expected_ms_cols)
             self.assertEqual(list(traj.columns), expected_traj_cols)
+
+            # Mid-stance (peak opposite-foot velocity) steps: step 0 anchor + 3 steps
+            self.assertEqual(len(ms_steps), 4)
+            self.assertEqual(ms_steps['step_num'].tolist(), [0, 1, 2, 3])
+            self.assertEqual(ms_steps.loc[0, 'step_speed_mps'], 0.0)
+            np.testing.assert_allclose(
+                ms_steps.loc[1:, 'step_speed_mps'].to_numpy(),
+                [1.10, 1.32, 1.24])
+            # Trajectory boolean event columns mark exact opposite-foot peak samples
+            # t_ref = 100, peak_idx = [150(R), 230(L), 320(R), 410(L)] -> rel = [50, 130, 220, 310]
+            self.assertEqual(
+                np.where(traj['left_peak_opp_vel'].to_numpy())[0].tolist(),
+                [50, 220])
+            self.assertEqual(
+                np.where(traj['right_peak_opp_vel'].to_numpy())[0].tolist(),
+                [130, 310])
 
             # Missed bout 2 was skipped; bout 1 has step 0 + 4 steps = 5 rows
             self.assertEqual(len(steps), 5)
@@ -574,8 +613,10 @@ class StepAndTrajectoryExportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             out = bf.export_step_and_trajectory_tables(feet, aligned, d, 's99_s98')
             self.assertEqual(len(out['steps_df']), 0)
+            self.assertEqual(len(out['peak_opp_vel_steps_df']), 0)
             self.assertEqual(len(out['trajectories_df']), 0)
             self.assertTrue(os.path.exists(out['steps_path']))
+            self.assertTrue(os.path.exists(out['peak_opp_vel_steps_path']))
             self.assertTrue(os.path.exists(out['trajectories_path']))
 
 

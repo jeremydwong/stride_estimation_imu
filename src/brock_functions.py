@@ -2073,20 +2073,29 @@ def export_step_and_trajectory_tables(feet, aligned, out_dir, session_tag,
     present), runs `bout_sync_strides_steps()` with the exact same parameters
     as `add_gait_timing()`, rotates each foot identically to `draw_overhead()`
     (re-origined to 0 m at snug gait start `gi` toward farthest walking
-    footfall `end_i`), and writes two tidy files into `out_dir`:
+    footfall `end_i`), and writes three tidy files into `out_dir`:
 
-      1. `brock_<session_tag>_steps.csv`: one zero-anchor row (`step_num=0`)
-         plus one row per step (`step_num=1..N`).
-      2. `brock_<session_tag>_trajectories.<traj_fmt>`: continuous trajectory
-         clipped to `t >= 0` (`traj_fmt` in {'csv', 'csv.gz', 'parquet'};
-         default plain uncompressed `'csv'`, pass `'csv.gz'` to gzip).
+      1. `brock_<session_tag>_steps.csv`: foot-flat to foot-flat steps — one
+         zero-anchor row (`step_num=0`) plus one row per step (`step_num=1..N`).
+      2. `brock_<session_tag>_steps_peak_opp_vel.csv`: mid-stance to mid-stance
+         steps via opposite-foot peak swing speed (`midstance_steps_peak_swing`)
+         — one zero-anchor row (`step_num=0`) plus one row per peak-to-peak
+         interval (`step_num=1..M`).
+      3. `brock_<session_tag>_trajectories.<traj_fmt>`: continuous 128 Hz
+         trajectory clipped to `t >= 0` (`traj_fmt` in {'csv', 'csv.gz',
+         'parquet'}; default plain uncompressed `'csv'`, pass `'csv.gz'` to
+         gzip), including boolean `left_peak_opp_vel` / `right_peak_opp_vel`
+         mid-stance event columns.
 
-    Returns {'steps_path', 'trajectories_path', 'steps_df', 'trajectories_df'}.
+    Returns {'steps_path', 'peak_opp_vel_steps_path', 'trajectories_path',
+             'steps_df', 'peak_opp_vel_steps_df', 'trajectories_df'}.
     """
     if traj_fmt not in ('csv.gz', 'csv', 'parquet'):
         raise ValueError("traj_fmt must be 'csv.gz', 'csv', or 'parquet'")
     os.makedirs(out_dir, exist_ok=True)
     steps_path = os.path.join(out_dir, f'brock_{session_tag}_steps.csv')
+    peak_opp_vel_steps_path = os.path.join(
+        out_dir, f'brock_{session_tag}_steps_peak_opp_vel.csv')
     trajectories_path = os.path.join(
         out_dir, f'brock_{session_tag}_trajectories.{traj_fmt}')
 
@@ -2097,12 +2106,19 @@ def export_step_and_trajectory_tables(feet, aligned, out_dir, session_tag,
         'step_speed_mps', 'step_length_m', 'step_width_m', 'mid_fwd_m',
         'pct_time', 'pct_dist',
     ]
+    ms_step_cols = [
+        'session', 'trial', 'rep', 'bout', 'participant_id', 'imu_person',
+        'distance_m', 'package', 'pose', 'manual',
+        'step_num', 'stance_foot', 'swing_foot', 't_start_s', 't_end_s',
+        'step_time_s', 'step_speed_mps', 'mid_fwd_m', 'pct_time', 'pct_dist',
+    ]
     traj_cols = [
         'session', 'trial', 'rep', 'bout', 'participant_id', 'imu_person',
         'distance_m', 'package', 'pose', 'manual',
         't_s', 'left_fwd_m', 'right_fwd_m', 'mid_fwd_m',
         'left_lat_m', 'right_lat_m',
         'left_speed_mps', 'right_speed_mps', 'mid_speed_mps',
+        'left_peak_opp_vel', 'right_peak_opp_vel',
     ]
 
     df = _upgrade_columns(aligned)
@@ -2110,6 +2126,7 @@ def export_step_and_trajectory_tables(feet, aligned, out_dir, session_tag,
     period = next(iter(feet.values())).period if feet else None
 
     step_rows = []
+    ms_step_rows = []
     traj_frames = []
 
     if period is not None:
@@ -2239,12 +2256,70 @@ def export_step_and_trajectory_tables(feet, aligned, out_dir, session_tag,
                     'pct_dist': pct_d,
                 })
 
+            # Mid-stance (peak opposite-foot velocity) steps + boolean markers
+            ms = r.get('midstance_steps')
+            if ms is None and 'left_info' in r and 'right_info' in r:
+                ms = imu.midstance_steps_peak_swing(
+                    r['left_info'], r['right_info'], period,
+                    start_snap=steps.get('start_snap'))
+            ms_step_rows.append({
+                **meta,
+                'step_num': 0,
+                'stance_foot': '',
+                'swing_foot': '',
+                't_start_s': 0.0,
+                't_end_s': 0.0,
+                'step_time_s': 0.0,
+                'step_speed_mps': 0.0,
+                'mid_fwd_m': 0.0,
+                'pct_time': 0.0,
+                'pct_dist': 0.0,
+            })
+            idx_grid = np.arange(n_pts, dtype=float)
+            if ms is not None and len(ms.get('time', [])):
+                for k in range(len(ms['time'])):
+                    s_f = float(ms['start_idx'][k])
+                    e_f = float(ms['end_idx'][k])
+                    t_start = float((s_f - t_ref) * period)
+                    t_end = float((e_f - t_ref) * period)
+                    mf = float(np.interp(np.clip(e_f, 0.0, n_pts - 1.0),
+                                         idx_grid, mid_fwd))
+                    pct_t = (100.0 * t_end / gait_duration_s
+                             if np.isfinite(gait_duration_s) and gait_duration_s > 0
+                             else np.nan)
+                    pct_d = (100.0 * mf / walked_m
+                             if np.isfinite(walked_m) and walked_m > 0
+                             else np.nan)
+                    ms_step_rows.append({
+                        **meta,
+                        'step_num': k + 1,
+                        'stance_foot': str(ms['stance_foot'][k]),
+                        'swing_foot': str(ms['swing_foot'][k]),
+                        't_start_s': t_start,
+                        't_end_s': t_end,
+                        'step_time_s': float(ms['time'][k]),
+                        'step_speed_mps': float(ms['frwd_speed'][k]),
+                        'mid_fwd_m': mf,
+                        'pct_time': pct_t,
+                        'pct_dist': pct_d,
+                    })
+
             # Continuous trajectories clipped to t >= 0 (from t_ref to slice end)
             t_clip = t_arr[t_ref:n_pts]
             m = len(t_clip)
             if m > 0:
                 l_vm = np.asarray(r['sides']['left']['Vm'][t_ref:n_pts], float)
                 r_vm = np.asarray(r['sides']['right']['Vm'][t_ref:n_pts], float)
+                l_peak_opp = np.zeros(m, dtype=bool)
+                r_peak_opp = np.zeros(m, dtype=bool)
+                if ms is not None and 'peak_idx' in ms and 'peak_side' in ms:
+                    for kf, sw_side in zip(ms['peak_idx'], ms['peak_side']):
+                        rel_i = int(round(float(kf))) - t_ref
+                        if 0 <= rel_i < m:
+                            if str(sw_side) == 'right':
+                                l_peak_opp[rel_i] = True
+                            elif str(sw_side) == 'left':
+                                r_peak_opp[rel_i] = True
                 traj_frames.append(pd.DataFrame({
                     'session': [meta['session']] * m,
                     'trial': np.full(m, meta['trial'], dtype=int),
@@ -2265,13 +2340,17 @@ def export_step_and_trajectory_tables(feet, aligned, out_dir, session_tag,
                     'left_speed_mps': l_vm,
                     'right_speed_mps': r_vm,
                     'mid_speed_mps': 0.5 * (l_vm + r_vm),
+                    'left_peak_opp_vel': l_peak_opp,
+                    'right_peak_opp_vel': r_peak_opp,
                 }))
 
     steps_df = pd.DataFrame(step_rows, columns=step_cols)
+    peak_opp_vel_steps_df = pd.DataFrame(ms_step_rows, columns=ms_step_cols)
     trajectories_df = (pd.concat(traj_frames, ignore_index=True)
                        if traj_frames else pd.DataFrame(columns=traj_cols))
 
     steps_df.to_csv(steps_path, index=False)
+    peak_opp_vel_steps_df.to_csv(peak_opp_vel_steps_path, index=False)
     if traj_fmt == 'csv.gz':
         trajectories_df.to_csv(trajectories_path, index=False, compression='gzip')
     elif traj_fmt == 'csv':
@@ -2281,8 +2360,10 @@ def export_step_and_trajectory_tables(feet, aligned, out_dir, session_tag,
 
     return {
         'steps_path': steps_path,
+        'peak_opp_vel_steps_path': peak_opp_vel_steps_path,
         'trajectories_path': trajectories_path,
         'steps_df': steps_df,
+        'peak_opp_vel_steps_df': peak_opp_vel_steps_df,
         'trajectories_df': trajectories_df,
     }
 
