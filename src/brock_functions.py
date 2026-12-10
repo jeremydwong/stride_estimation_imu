@@ -192,6 +192,143 @@ NEIGHBOR_COLORS = ('#756bb1', '#c51b7d', '#8856a7', '#5c6f84', '#8c510a',
 # Left empty by default so clean sessions keep strict W_FF=30, A_FF=1 ZUPT.
 FOOTFALL_OVERRIDES: dict = {}
 
+# Manually added missing steps from G5 ("click to add a missing step"), keyed by
+# (trial, rep, person) -> [('left'|'right', time_s_session), ...]. Populated
+# automatically from `brock_<tag>_manual_steps.csv` by ManualScoring / G0 / H.
+MANUAL_STEPS: dict = {}
+
+
+def manual_steps_csv_for(rescore_csv):
+    """Sibling CSV path for G5 manually-added steps next to `rescore_csv`."""
+    if not rescore_csv:
+        return ''
+    if rescore_csv.endswith('_manual_rescore.csv'):
+        return rescore_csv[:-len('_manual_rescore.csv')] + '_manual_steps.csv'
+    root, ext = os.path.splitext(rescore_csv)
+    return f'{root}_steps{ext or ".csv"}'
+
+
+def _extra_touchdowns_s(row, manual_steps=None):
+    """Return {'left': [...], 'right': [...]} in session seconds for `row`,
+    or None if no G5 manually-added steps exist for this bout."""
+    store = MANUAL_STEPS if manual_steps is None else manual_steps
+    if not store:
+        return None
+    try:
+        trial = int(row['trial'])
+        rep = int(row['rep'])
+    except Exception:
+        return None
+    walker = str(row.get('walker', '')) if pd.notna(row.get('walker')) else ''
+    person = walker.rsplit('_', 1)[-1].lower() if walker else ''
+    if person not in ('a', 'b'):
+        ip = row.get('imu_person')
+        person = str(ip).strip().lower() if ip is not None and pd.notna(ip) else ''
+    entries = store.get((trial, rep, person))
+    if not entries:
+        return None
+    out = {'left': [], 'right': []}
+    for foot, t_s in entries:
+        f = str(foot).strip().lower()
+        if f in out and np.isfinite(float(t_s)):
+            out[f].append(float(t_s))
+    return out if (out['left'] or out['right']) else None
+
+
+def load_manual_steps(csv_path, update_global=True):
+    """Load G5 manually-added steps from `csv_path` into a dict keyed by
+    `(trial, rep, person) -> [(foot, time_s), ...]`. Updates `MANUAL_STEPS`
+    in place when `update_global=True`."""
+    loaded = {}
+    if csv_path and os.path.exists(csv_path):
+        df = pd.read_csv(csv_path)
+        for r in df.itertuples():
+            foot = str(r.foot).strip().lower()
+            person = str(r.person).strip().lower()
+            t_s = float(r.time_s)
+            if foot in ('left', 'right') and person in ('a', 'b') and np.isfinite(t_s):
+                loaded.setdefault((int(r.trial), int(r.rep), person), []).append(
+                    (foot, t_s))
+    if update_global:
+        MANUAL_STEPS.clear()
+        MANUAL_STEPS.update(loaded)
+    return loaded
+
+
+def save_manual_steps(csv_path, records, replace_keys=()):
+    """Atomically upsert G5 manually-added step rows `(trial, rep, person, foot,
+    time_s)` into `csv_path` and refresh `MANUAL_STEPS`.
+
+    `replace_keys` is an iterable of `(trial, rep, person)` tuples whose
+    existing rows are replaced by the new rows for those keys (letting an
+    editor undo/clear steps for a bout while preserving all other bouts).
+    """
+    import tempfile
+    cols = ['trial', 'rep', 'person', 'foot', 'time_s']
+    old = (pd.read_csv(csv_path) if csv_path and os.path.exists(csv_path)
+           else pd.DataFrame(columns=cols))
+    rep_set = {(int(t), int(r), str(p).lower()) for t, r, p in replace_keys}
+    if len(old) and rep_set:
+        keep = [((int(r.trial), int(r.rep), str(r.person).lower()) not in rep_set)
+                for r in old.itertuples()]
+        old = old.loc[keep].copy()
+    new_df = pd.DataFrame(records, columns=cols) if records else pd.DataFrame(columns=cols)
+    if len(new_df):
+        new_df['trial'] = new_df['trial'].astype(int)
+        new_df['rep'] = new_df['rep'].astype(int)
+        new_df['person'] = new_df['person'].astype(str).str.strip().str.lower()
+        new_df['foot'] = new_df['foot'].astype(str).str.strip().str.lower()
+        new_df['time_s'] = new_df['time_s'].astype(float).round(4)
+        valid = (new_df['person'].isin(['a', 'b']) & new_df['rep'].isin([1, 2])
+                 & new_df['foot'].isin(['left', 'right'])
+                 & np.isfinite(new_df['time_s']) & (new_df['time_s'] >= 0))
+        if not valid.all():
+            raise ValueError('Manual step rows require valid trial/rep/person/foot/time_s')
+    merged = (pd.concat([old, new_df], ignore_index=True)
+              if (len(old) and len(new_df)) else (new_df if len(new_df) else old))
+    if len(merged):
+        merged = merged.sort_values(['trial', 'rep', 'person', 'foot', 'time_s'])
+        # Deduplicate steps within 20 ms on the same bout & foot
+        keep_idx = []
+        last = {}
+        for idx, r in merged.iterrows():
+            k = (int(r['trial']), int(r['rep']), str(r['person']), str(r['foot']))
+            t_s = float(r['time_s'])
+            if k not in last or abs(t_s - last[k]) > 0.02:
+                keep_idx.append(idx)
+                last[k] = t_s
+        merged = merged.loc[keep_idx].reset_index(drop=True)
+    parent = os.path.dirname(os.path.abspath(csv_path)) or '.'
+    os.makedirs(parent, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=parent, prefix='.manual_steps_', suffix='.tmp')
+    try:
+        with os.fdopen(fd, 'w', newline='') as f:
+            merged[cols].to_csv(f, index=False)
+        os.replace(tmp, csv_path)
+    except Exception:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+    load_manual_steps(csv_path, update_global=True)
+    return merged
+
+
+def delete_manual_steps(csv_path, pairs):
+    """Drop every saved G5 manually-added step for the given `(trial, rep)` pairs."""
+    if not csv_path or not os.path.exists(csv_path):
+        for k in list(MANUAL_STEPS):
+            if (k[0], k[1]) in set(pairs):
+                MANUAL_STEPS.pop(k, None)
+        return 0
+    old = pd.read_csv(csv_path)
+    pair_set = {(int(t), int(r)) for t, r in pairs}
+    drop = pd.Series([(int(t), int(r)) in pair_set
+                      for t, r in zip(old['trial'], old['rep'])], index=old.index)
+    if drop.any():
+        old[~drop].to_csv(csv_path, index=False)
+    load_manual_steps(csv_path, update_global=True)
+    return int(drop.sum())
+
 
 def _footfall_kwargs(subject):
     """Map FOOTFALL_OVERRIDES for `subject` ('s1'->'a', 's2'->'b') to
@@ -556,7 +693,8 @@ def find_straight_gait_window(feet, subject, i0, i1, period, manual=False,
 def bout_sync_strides_steps(feet, subject, i0, i1, period,
                   initial_separation=0.2, anchor_mode='firstonly',
                   gravity_seconds=1.0, manual=False, resnug=True,
-                  snug_abs=None, end_overridden=False, expected_m=None):
+                  snug_abs=None, end_overridden=False, expected_m=None,
+                  extra_touchdowns_s=None):
     """THE per-bout pipeline, in two stages:
 
     1. find_straight_gait_window() decides where the gait starts and ends (all
@@ -598,12 +736,22 @@ def bout_sync_strides_steps(feet, subject, i0, i1, period,
             lf.Wb[j0:j1], lf.Ab[j0:j1], rf.Wb[j0:j1], rf.Ab[j0:j1], period,
             **_footfall_kwargs(subject))
         t_ref = int(np.clip(win['start'] - j0, 0, j1 - j0 - 1))  # slice-relative t=0
+        extra_td = None
+        if extra_touchdowns_s:
+            extra_td = {}
+            for side in ('left', 'right'):
+                ts = extra_touchdowns_s.get(side, [])
+                idxs = [int(round(float(t_s) / period)) - j0 for t_s in ts]
+                idxs = [k for k in idxs if 0 <= k < (j1 - j0)]
+                if idxs:
+                    extra_td[side] = idxs
         # 3. steps from footfalls; the gait start is handed over ('onset' =
         # no committed swing was found, i.e. no snug start exists)
         steps = imu.steps_from_footfalls(
             left_info, right_info, period,
             initial_separation=initial_separation, anchor_mode=anchor_mode,
-            force_snap=None if win['start_from'] == 'onset' else t_ref)
+            force_snap=None if win['start_from'] == 'onset' else t_ref,
+            extra_touchdowns=extra_td)
         midstance_steps = imu.midstance_steps_peak_swing(
             left_info, right_info, period,
             start_snap=steps.get('start_snap'))
@@ -616,6 +764,8 @@ def bout_sync_strides_steps(feet, subject, i0, i1, period,
     for side, info in (('left', left_info), ('right', right_info)):
         td = imu.touchdown_map(info.stationary_periods, period)
         ff = np.unique(td[np.where(info.FF_walking)[0]])
+        if extra_td and side in extra_td:
+            ff = np.unique(np.concatenate([ff, np.array(extra_td[side], dtype=int)]))
         sides[side] = {'Vm': info.Vm, 'Am': np.linalg.norm(info.A, axis=1),
                        'ff_idx': ff,
                        'ff_t': (ff - t_ref) * period, 'ff_v': info.Vm[ff]}
@@ -1981,9 +2131,13 @@ def add_gait_timing(feet, aligned, only=None, resnug=True, cache=None):
         row = out.loc[idx]
         person = str(row['walker']).rsplit('_', 1)[-1]
         manual = bool(row.get('manual', False) == True)
-        key = ('gait5', person, float(row['start_s']), float(row['stop_s']),
+        ex_td = _extra_touchdowns_s(row)
+        ex_key = (tuple((s, tuple(round(t, 4) for t in ex_td.get(s, ())))
+                        for s in ('left', 'right'))
+                  if ex_td else ())
+        key = ('gait6', person, float(row['start_s']), float(row['stop_s']),
                manual, resnug, WALKBACK_CUT, CHAIN_BACK, CHAIN_FORWARD,
-               STOP_EXTEND_MAX_S, ov_key)
+               STOP_EXTEND_MAX_S, ov_key, ex_key)
         if cache is not None and key in cache:
             g0, g1, stop, ext, walked, came_back, wbc, chain, nst, nsk, chop = cache[key]
         else:
@@ -1998,7 +2152,8 @@ def add_gait_timing(feet, aligned, only=None, resnug=True, cache=None):
                                          int(row['start_s'] / period),
                                          int(row['stop_s'] / period), period,
                                          manual=manual, resnug=resnug,
-                                         expected_m=float(row['distance_m']))
+                                         expected_m=float(row['distance_m']),
+                                         extra_touchdowns_s=ex_td)
                     g0, g1 = r['t0_abs'] * period, r['end_abs'] * period
                     stop, ext = bool(r['stop_found']), float(r['end_extended_s'])
                     travel = imu.overhead_travel(r)
@@ -2157,7 +2312,8 @@ def export_step_and_trajectory_tables(feet, aligned, out_dir, session_tag,
                         initial_separation=initial_separation,
                         anchor_mode=anchor_mode,
                         manual=manual, resnug=resnug,
-                        expected_m=expected_m)
+                        expected_m=expected_m,
+                        extra_touchdowns_s=_extra_touchdowns_s(row))
             except Exception:
                 continue
 
@@ -2434,7 +2590,8 @@ def _render_inspect_block(axes5, feet, pairs, row, period,
                                 imu.STEPSPEED_YMAX),
                           initial_separation=0.2, anchor_mode='firstonly',
                           i1_abs=None, snug_abs=None, i0_abs=None,
-                          context_s=None, resnug=True):
+                          context_s=None, resnug=True,
+                          extra_touchdowns_s=None):
     """(Re)draw ONE bout block of the inspection figure onto `axes5`.
 
     Shared by inspect_snipped_trial() and the draggable interactive version.
@@ -2469,6 +2626,8 @@ def _render_inspect_block(axes5, feet, pairs, row, period,
         return None
     i0 = int(i0_abs) if i0_abs is not None else int(row['start_s'] / period)
     i1 = int(i1_abs) if i1_abs is not None else int(row['stop_s'] / period)
+    ex_td = (_extra_touchdowns_s(row) if extra_touchdowns_s is None
+             else extra_touchdowns_s)
     try:
         res = bout_sync_strides_steps(pairs, subject, i0, i1, period,
                            manual=row.get('manual', False) == True,
@@ -2477,7 +2636,8 @@ def _render_inspect_block(axes5, feet, pairs, row, period,
                            initial_separation=initial_separation,
                            anchor_mode=anchor_mode,
                            expected_m=(float(row['distance_m'])
-                                       if pd.notna(row.get('distance_m')) else None))
+                                       if pd.notna(row.get('distance_m')) else None),
+                           extra_touchdowns_s=ex_td)
         expected = float(row['distance_m']) if pd.notna(row.get('distance_m')) else None
         imu.draw_bout_block(axes5, res, ymax=ymax, expected_m=expected)
         # the walked distance of THIS drawing (updates on every drag/redraw)
@@ -2660,7 +2820,7 @@ def _build_inspect_figure(feet, aligned, trial, rep=None, session_tag='',
     # with >2 nested bout blocks.
     ov_h, head_h, block_h, gap_h = 1.6, 1.75, 6.6, 1.6
     ov_pad = 0.6          # above each overview: rep title + sample-index axis
-    bottom_in = 1.25 if interactive else 0.8
+    bottom_in = 1.65 if interactive else 0.90
     sections = [grp for _, grp in rows.groupby('rep', sort=True)]
     fig_h = (0.5 + sum(ov_pad + ov_h + head_h + block_h * len(g)
                        for g in sections)
@@ -3571,6 +3731,402 @@ def interactive_inspect_trial(feet, aligned, trial, session_tag='',
     return ctrl
 
 
+def _parse_foot_choice(text):
+    """Normalize a foot selector ('auto'|'l'|'left'|'r'|'right'); else None."""
+    s = str(text or '').strip().lower()
+    if s in ('', 'auto', 'a'):
+        return 'auto'
+    if s in ('l', 'left'):
+        return 'left'
+    if s in ('r', 'right'):
+        return 'right'
+    return None
+
+
+def resolve_added_step(res, t_click_s, foot='auto',
+                       search_window_s=0.25, max_vm_mps=0.50):
+    """Snap a click at `t_click_s` (relative to snug gait start t=0) to a
+    low-velocity landing of the missing foot within `±search_window_s`.
+
+    Foot inference when `foot == 'auto'`:
+      1. If a succeeding step exists (`t_end > t_click_s + 0.02`), use the
+         opposite foot of that succeeding step.
+      2. Else if a preceding step exists (`t_end < t_click_s - 0.02`), use the
+         opposite foot of that preceding step.
+      3. Else (first/isolated step with no neighbouring step to infer from),
+         return `{'ok': False, 'needs_foot': True, ...}` so the interactive
+         figure asks the user to type L or R in its non-blocking text box.
+
+    Within `±search_window_s` of `t_click_s`, checks that the target foot's
+    minimum speed is `<= max_vm_mps` and snaps to the onset of the stationary
+    plateau closest to the click (or, if none, the earliest sample within
+    `min_vm + 0.05 m/s` of the local minimum in that window).
+    """
+    if res is None or 'steps' not in res or 'left_info' not in res:
+        return {'ok': False, 'needs_foot': False,
+                'reason': 'no analysed bout available for this block'}
+    period = float(res['period'])
+    t_ref = int(res['t_ref'])
+    j0 = int(res['slice'][0])
+    steps = res['steps']
+    choice = _parse_foot_choice(foot)
+    if choice is None:
+        return {'ok': False, 'needs_foot': True,
+                'reason': f"unrecognized foot {foot!r} - enter 'auto', 'L', or 'R'"}
+
+    inferred_from = 'manual choice'
+    if choice == 'auto':
+        t_ends = ((np.asarray(steps['end_idx'], dtype=float) - t_ref) * period
+                  if len(steps.get('end_idx', [])) else np.array([], float))
+        leads = [str(f).strip().lower() for f in steps.get('leading_foot', [])]
+        opp = {'left': 'right', 'right': 'left'}
+        succ = [k for k, te in enumerate(t_ends) if te > t_click_s + 0.02]
+        prec = [k for k, te in enumerate(t_ends) if te < t_click_s - 0.02]
+        if succ:
+            k_next = succ[0]
+            choice = opp.get(leads[k_next])
+            inferred_from = f'succeeding {leads[k_next]} step (t={t_ends[k_next]:+.2f}s)'
+        elif prec:
+            k_prev = prec[-1]
+            choice = opp.get(leads[k_prev])
+            inferred_from = f'preceding {leads[k_prev]} step (t={t_ends[k_prev]:+.2f}s)'
+        else:
+            return {
+                'ok': False, 'needs_foot': True, 't_click_s': float(t_click_s),
+                'reason': ("first/isolated step: cannot infer L or R from "
+                           "neighbours - type 'L' or 'R' in the foot box and "
+                           "press Enter"),
+            }
+        if choice not in ('left', 'right'):
+            return {'ok': False, 'needs_foot': True, 't_click_s': float(t_click_s),
+                    'reason': "cannot infer L or R - type 'L' or 'R' in the foot box"}
+
+    info = res['left_info'] if choice == 'left' else res['right_info']
+    vm = np.asarray(info.Vm, dtype=float)
+    n = len(vm)
+    if n == 0:
+        return {'ok': False, 'needs_foot': False, 'reason': f'empty {choice} velocity array'}
+    k_click = int(np.clip(round(t_ref + float(t_click_s) / period), 0, n - 1))
+    win_n = max(1, int(round(float(search_window_s) / period)))
+    lo = max(0, k_click - win_n)
+    hi = min(n - 1, k_click + win_n)
+    vm_win = vm[lo:hi + 1]
+    min_vm = float(np.min(vm_win))
+    if max_vm_mps is not None and min_vm > float(max_vm_mps):
+        return {
+            'ok': False, 'needs_foot': False, 'foot': choice, 'min_vm': min_vm,
+            'reason': (f'no low velocity for {choice} foot within '
+                       f'±{search_window_s:g} s (min |V|={min_vm:.2f} m/s > '
+                       f'{max_vm_mps:g}) - click closer or widen search_window_s'),
+        }
+
+    # Prefer the onset of the stationary plateau closest to the click inside [lo, hi]
+    stat = (np.asarray(info.stationary_periods, dtype=bool)
+            if getattr(info, 'stationary_periods', None) is not None
+            else np.zeros(n, dtype=bool))
+    stat_win = stat[lo:hi + 1]
+    k_best = None
+    if np.any(stat_win):
+        padded = np.r_[False, stat_win, False]
+        edges = np.flatnonzero(padded[1:] != padded[:-1])
+        runs = [(lo + int(a), lo + int(b) - 1) for a, b in zip(edges[0::2], edges[1::2])]
+        # Pick run closest to k_click, then snap to its onset (start of stationary run)
+        def _run_dist(r):
+            if r[0] <= k_click <= r[1]:
+                return 0
+            return min(abs(k_click - r[0]), abs(k_click - r[1]))
+        best_run = min(runs, key=_run_dist)
+        k_best = best_run[0]
+        # Walk back to the start of this stationary run if it began just before `lo`
+        while k_best > 0 and stat[k_best - 1]:
+            k_best -= 1
+    else:
+        # No stationary run in window: walk back to the start of the contiguous
+        # low-velocity valley around argmin(vm_win) within min_vm + 0.05 m/s
+        k_min = lo + int(np.argmin(vm_win))
+        thresh = min_vm + 0.05
+        k_best = k_min
+        while k_best > lo and vm[k_best - 1] <= thresh:
+            k_best -= 1
+
+    time_s = float((j0 + k_best) * period)
+    t_rel_s = float((k_best - t_ref) * period)
+    return {
+        'ok': True,
+        'needs_foot': False,
+        'foot': choice,
+        'sample_idx': int(k_best),
+        'time_s': time_s,
+        't_rel_s': t_rel_s,
+        'vm': float(vm[k_best]),
+        'inferred_from': inferred_from,
+    }
+
+
+class _AddStepTrial:
+    """Interactive G5 controller: click near a missing step to snap & add it.
+
+    Shares the exact same inspection figure layout as G2 (`_build_inspect_figure`).
+    Clicking anywhere on a bout's 4 time-aligned axes (`|A|`, `foot speed`,
+    `step speed`, `forward Y`) infers the missing foot from the succeeding step
+    (or preceding step if after the last step), snaps to the nearest low-velocity
+    landing within `±search_window_s`, and immediately redraws the bout live.
+    If no neighbouring step exists (or to force L/R manually), type `L`, `R`,
+    or `auto` in the non-blocking `foot` TextBox at the bottom of the figure.
+    """
+    on_save = None
+    plot_every = 1
+    resnug = True
+
+    def __init__(self, fig, feet, pairs, period, blocks, prefix_seconds,
+                 ymax, initial_separation, anchor_mode, trial, steps_csv,
+                 session_tag='', search_window_s=0.25, max_vm_mps=0.50):
+        self.fig, self.feet, self.pairs, self.period = fig, feet, pairs, period
+        self.blocks = blocks
+        self.prefix_seconds, self.ymax = prefix_seconds, ymax
+        self.initial_separation, self.anchor_mode = (initial_separation,
+                                                     anchor_mode)
+        self.trial, self.steps_csv = int(trial), steps_csv
+        self.session_tag = session_tag
+        self.search_window_s = float(search_window_s)
+        self.max_vm_mps = float(max_vm_mps)
+        self.foot_mode = 'auto'
+        self._pending_click = None      # (bi, t_click_s) awaiting L/R in TextBox
+        self._history = []              # stack of (key, (foot, time_s)) for undo
+        self._dirty_keys = set()
+        # Seed pending additions from any already-saved MANUAL_STEPS for this trial
+        self.added = {}                 # (rep, bout, person) -> [(foot, time_s), ...]
+        for blk in self.blocks:
+            row = blk['row']
+            key = self._block_key(row)
+            existing = list(MANUAL_STEPS.get((self.trial, key[0], key[2]), []))
+            self.added[key] = existing
+            if existing:
+                self._draw_added_markers(blk, existing)
+
+        from matplotlib.widgets import Button, TextBox
+        h = 0.28 / fig.get_figheight()
+        y_btn = 0.08 / fig.get_figheight()
+        y_status = 0.44 / fig.get_figheight()
+        self.status = fig.text(
+            0.01, y_status,
+            f'G5 add step: click near a missing step (±{self.search_window_s:g} s '
+            f'low-velocity snap; auto infers L/R from next/prev step).',
+            fontsize=8.5, color='tab:blue')
+        self._widgets = []
+        tb_ax = fig.add_axes([0.13, y_btn, 0.10, h])
+        self._foot_box = TextBox(tb_ax, 'foot (auto/L/R): ', initial='auto')
+        self._foot_box.label.set_fontsize(8)
+        self._foot_box.text_disp.set_fontsize(8)
+        self._foot_box.on_submit(self._on_foot_submit)
+        self._widgets.append(self._foot_box)
+        for x, w, label, cb in (
+            (0.45, 0.13, 'undo last', self.undo),
+            (0.60, 0.185, 'save added steps', self.save),
+            (0.80, 0.185, 'continue without saving', self.discard),
+        ):
+            bax = fig.add_axes([x, y_btn, w, h])
+            btn = Button(bax, label)
+            btn.label.set_fontsize(8)
+            btn.on_clicked(cb)
+            self._widgets.append(btn)
+        fig.canvas.mpl_connect('button_press_event', self._on_click)
+
+    @staticmethod
+    def _block_key(row):
+        walker = str(row.get('walker', '')) if pd.notna(row.get('walker')) else ''
+        person = walker.rsplit('_', 1)[-1].lower() if walker else ''
+        if person not in ('a', 'b'):
+            ip = row.get('imu_person')
+            person = str(ip).strip().lower() if ip is not None and pd.notna(ip) else 'a'
+        return (int(row['rep']), int(row['bout']), person)
+
+    def _say(self, msg, color='tab:blue'):
+        self.status.set_text(msg)
+        self.status.set_color(color)
+        self.fig.canvas.draw_idle()
+
+    def _find_block(self, ax):
+        for bi, blk in enumerate(self.blocks):
+            if ax in blk['axes5'][2:]:
+                return bi
+        return None
+
+    def _extra_dict_for(self, key):
+        entries = self.added.get(key, [])
+        if not entries:
+            return {'left': [], 'right': []}
+        out = {'left': [], 'right': []}
+        for f, t_s in entries:
+            out[f].append(float(t_s))
+        return out
+
+    def _draw_added_markers(self, blk, entries):
+        res = blk.get('res')
+        if res is None or not entries:
+            return
+        t0_s = res['t0_abs'] * self.period
+        for f, t_s in entries:
+            t_rel = t_s - t0_s
+            col = imu.side_color.get(f, 'tab:green')
+            for ax in blk['axes5'][2:]:
+                ax.axvline(t_rel, color=col, lw=1.1, ls=':', alpha=0.85, zorder=5)
+
+    def _redraw_block(self, bi):
+        blk = self.blocks[bi]
+        key = self._block_key(blk['row'])
+        res = _render_inspect_block(
+            blk['axes5'], self.feet, self.pairs, blk['row'], self.period,
+            context_s=blk['context'], ymax=self.ymax, resnug=self.resnug,
+            initial_separation=self.initial_separation,
+            anchor_mode=self.anchor_mode,
+            extra_touchdowns_s=self._extra_dict_for(key))
+        blk['res'] = res
+        _decimate_lines(blk['axes5'], self.plot_every)
+        self._draw_added_markers(blk, self.added.get(key, []))
+        self.fig.canvas.draw_idle()
+
+    def _apply_click(self, bi, t_click_s, foot_override=None):
+        blk = self.blocks[bi]
+        key = self._block_key(blk['row'])
+        use_foot = self.foot_mode if foot_override is None else foot_override
+        got = resolve_added_step(
+            blk['res'], t_click_s, foot=use_foot,
+            search_window_s=self.search_window_s, max_vm_mps=self.max_vm_mps)
+        if got.get('needs_foot'):
+            self._pending_click = (bi, float(t_click_s))
+            self._say(got['reason'], color='tab:red')
+            return got
+        if not got.get('ok'):
+            self._say(got['reason'], color='tab:red')
+            return got
+        self._pending_click = None
+        entry = (got['foot'], got['time_s'])
+        self.added.setdefault(key, []).append(entry)
+        self._history.append((bi, key, entry))
+        self._dirty_keys.add(key)
+        self._redraw_block(bi)
+        n_steps = len(blk['res']['steps']['time']) if blk['res'] is not None else 0
+        self._say(
+            f"rep {key[0]} bout {key[1]}: added {got['foot'].upper()} step at "
+            f"t={got['t_rel_s']:+.2f}s (|V|={got['vm']:.2f} m/s; {got['inferred_from']}) "
+            f"-> {n_steps} steps. Press 'save added steps' to keep.",
+            color='tab:green')
+        return got
+
+    def _on_foot_submit(self, text):
+        parsed = _parse_foot_choice(text)
+        if parsed is None:
+            self._say(f"Invalid foot {text!r} - type 'auto', 'L', or 'R'", color='tab:red')
+            return
+        self.foot_mode = parsed
+        if self._pending_click is not None and parsed in ('left', 'right'):
+            bi, t_click_s = self._pending_click
+            self._apply_click(bi, t_click_s, foot_override=parsed)
+        else:
+            self._say(f"Foot mode set to '{parsed}'. Click on a bout plot to add a step.")
+
+    def _on_click(self, event):
+        if event.button != 1 or event.inaxes is None or event.xdata is None:
+            return
+        if getattr(self, '_discarded', False):
+            return
+        if getattr(self.fig.canvas.toolbar, 'mode', ''):
+            self._say('zoom/pan tool is active - turn it off to add a step', color='tab:red')
+            return
+        bi = self._find_block(event.inaxes)
+        if bi is None:
+            return
+        self._apply_click(bi, float(event.xdata))
+
+    def undo(self, _event=None):
+        if getattr(self, '_discarded', False):
+            return
+        if not self._history:
+            self._say('nothing to undo')
+            return
+        bi, key, entry = self._history.pop()
+        lst = self.added.get(key, [])
+        if entry in lst:
+            lst.remove(entry)
+        self._dirty_keys.add(key)
+        self._redraw_block(bi)
+        self._say(f"undid {entry[0].upper()} step on rep {key[0]} bout {key[1]}")
+
+    def save(self, _event=None):
+        if getattr(self, '_discarded', False):
+            self._say('edits were discarded - nothing saved', color='tab:red')
+            return
+        if not self._dirty_keys:
+            self._say('no new added steps to save')
+            return
+        recs = []
+        replace_keys = []
+        for rep, bout, person in sorted(self._dirty_keys):
+            replace_keys.append((self.trial, rep, person))
+            for foot, t_s in self.added.get((rep, bout, person), []):
+                recs.append({
+                    'trial': self.trial, 'rep': rep, 'person': person,
+                    'foot': foot, 'time_s': round(float(t_s), 4),
+                })
+        save_manual_steps(self.steps_csv, recs, replace_keys=replace_keys)
+        self._dirty_keys.clear()
+        suffix = _run_on_save(self) if self.on_save is not None else ''
+        self._say(f"saved {len(recs)} added step(s) to "
+                  f"{os.path.basename(self.steps_csv)}{suffix}", color='tab:green')
+
+    def discard(self, _event=None):
+        self._discarded = True
+        self._pending_click = None
+        self._dirty_keys.clear()
+        self._say('discarded unsaved added steps (reopen to edit again)', color='0.4')
+
+
+def manual_add_steps(feet, aligned, trial, session_tag='',
+                     steps_csv='brock_manual_steps.csv',
+                     prefix_seconds=None,
+                     ymax=(imu.ACCEL_YMAX, imu.FOOTSPEED_YMAX,
+                           imu.STEPSPEED_YMAX),
+                     initial_separation=0.2, anchor_mode='firstonly',
+                     rep=None, pad_s=5.0, plot_every=1, resnug=True,
+                     neighbor_s=NEIGHBOR_S, search_window_s=0.25,
+                     max_vm_mps=0.50):
+    """Interactive G5 editor: click near a missing step to snap & add it.
+
+    Shares the exact same inspection figure layout as `interactive_inspect_trial`
+    (G2). Click near a missing step on any of the 4 time-aligned axes; the
+    controller infers the missing foot from the succeeding step (or preceding
+    step if after the last step), searches `±search_window_s` for the lowest
+    foot velocity (`<= max_vm_mps`), snaps to that landing onset, and redraws
+    the bout live. If no neighbouring step exists (or to override L/R), type
+    `L`, `R`, or `auto` in the `foot` TextBox at the bottom of the figure.
+    """
+    import matplotlib.pyplot as plt
+    _inspect_rows(aligned, trial, rep)
+    mode = ensure_interactive_backend()
+    fig, blocks = _build_inspect_figure(
+        feet, aligned, trial, rep=rep, session_tag=session_tag,
+        prefix_seconds=prefix_seconds, ymax=ymax,
+        initial_separation=initial_separation, anchor_mode=anchor_mode,
+        pad_s=pad_s, plot_every=plot_every,
+        interactive=True, resnug=resnug, neighbor_s=neighbor_s)
+    pairs = feet_pairs_from_labels(feet)
+    period = next(iter(feet.values())).period
+    ctrl = _AddStepTrial(
+        fig, feet, pairs, period, blocks, prefix_seconds,
+        ymax, initial_separation, anchor_mode,
+        trial=int(trial), steps_csv=steps_csv, session_tag=session_tag,
+        search_window_s=search_window_s, max_vm_mps=max_vm_mps)
+    ctrl.plot_every = plot_every
+    ctrl.resnug = resnug
+    fig._add_step_controller = ctrl
+    if mode == 'script':
+        plt.show(block=True)
+    else:
+        _display_interactive_figure(fig)
+    return ctrl
+
+
 INTERACTIVE_MAX_WIDTH_PX = 860   # fits JupyterLab with the file browser open
 
 
@@ -4350,20 +4906,27 @@ def delete_manual_windows(csv_path, pairs):
 
 
 def corrected_alignment(feet, auto_aligned, rescore_csv, cache=None,
-                        resnug=True):
+                        resnug=True, steps_csv=None):
     """The automatic table with every saved manual correction applied.
 
-    apply_manual_rescore() + refresh_manual_distances() + add_gait_timing():
-    corrected windows, remeasured distances, a boolean 'manual' column, and
-    gait_start_s/gait_end_s/gait_duration_s. By default (resnug=True) a
-    manual window is snugged exactly like an automatic bout's button presses,
-    so timing is comparable across both - this also re-snugs corrections
-    saved before re-snugging existed. resnug=False keeps each manual window
-    as the gait itself. Automatic rows keep their timing (computed here only
-    if the table has none yet). `auto_aligned` is not modified.
+    apply_manual_rescore() + refresh_manual_distances() + G5 manual steps
+    (`manual_steps_csv_for(rescore_csv)`) + add_gait_timing():
+    corrected windows, added missing steps, remeasured distances, a boolean
+    'manual' column, and gait_start_s/gait_end_s/gait_duration_s.
     """
+    scsv = manual_steps_csv_for(rescore_csv) if steps_csv is None else steps_csv
+    if scsv:
+        load_manual_steps(scsv, update_global=True)
     out = refresh_manual_distances(
         feet, apply_manual_rescore(auto_aligned, rescore_csv), cache=cache)
+    # Mark any bout with saved G5 manually-added steps as manual=True so its
+    # gait timing, n_steps, choppiness, and _viz_manual.svg stay in sync.
+    if MANUAL_STEPS:
+        for idx, row in out.iterrows():
+            if _extra_touchdowns_s(row) is not None:
+                out.loc[idx, 'manual'] = True
+                if 'qc_status' in out.columns and str(out.loc[idx, 'qc_status']) in ('', 'ok', 'nan'):
+                    out.loc[idx, 'qc_status'] = 'manual_rescored'
     only = None if 'gait_start_s' not in auto_aligned else out['manual']
     return add_gait_timing(feet, out, only=only, resnug=resnug, cache=cache)
 
@@ -4446,6 +5009,7 @@ class ManualScoring:
         self.period = next(iter(feet.values())).period
         self.rescore_csv, self.manual_aligned_csv = (rescore_csv,
                                                      manual_aligned_csv)
+        self.steps_csv = manual_steps_csv_for(rescore_csv)
         self.session_tag = session_tag
         self.editors = []
         self._cache = {}
@@ -4463,11 +5027,13 @@ class ManualScoring:
                       .astype(int).unique().tolist())
 
     def saved_pairs(self):
-        """(trial, rep) pairs with at least one saved correction."""
-        if not os.path.exists(self.rescore_csv):
-            return set()
-        df = pd.read_csv(self.rescore_csv)
-        return {(int(t), int(r)) for t, r in zip(df['trial'], df['rep'])}
+        """(trial, rep) pairs with at least one saved window or step edit."""
+        pairs = set()
+        for path in (self.rescore_csv, self.steps_csv):
+            if path and os.path.exists(path):
+                df = pd.read_csv(path)
+                pairs |= {(int(t), int(r)) for t, r in zip(df['trial'], df['rep'])}
+        return pairs
 
     def figure_path(self, trial, rep):
         src = next(iter(self.feet.values())).file_path
@@ -4558,7 +5124,10 @@ class ManualScoring:
         if not done:
             return pairs
         if on_existing == 'rescore':
-            saved = pd.read_csv(self.rescore_csv)
+            dfs = [pd.read_csv(p) for p in (self.rescore_csv, self.steps_csv)
+                   if p and os.path.exists(p)]
+            saved = pd.concat(dfs, ignore_index=True) if dfs else pd.DataFrame(
+                columns=['trial', 'rep', 'person'])
             for t, r in done:
                 who = sorted(saved.loc[(saved['trial'] == t) & (saved['rep'] == r),
                                        'person'].astype(str).str.upper().unique())
@@ -4572,6 +5141,7 @@ class ManualScoring:
             return [p for p in pairs if p not in done]
         if on_existing == 'clear':
             n = delete_manual_windows(self.rescore_csv, done)
+            n += delete_manual_steps(self.steps_csv, done)
             self.sync(trials=sorted({t for t, _ in done}))
             print(f'cleared {n} saved correction(s); reopening from the '
                   f'automatic bounds')
@@ -4672,6 +5242,7 @@ class ManualScoring:
         pairs = self._check_pairs(pairs)
         self.close_editors()
         n = delete_manual_windows(self.rescore_csv, pairs)
+        n += delete_manual_steps(self.steps_csv, pairs)
         self.sync(trials=sorted({t for t, _ in pairs}))
         print(f'cleared {n} saved correction(s) for '
               + ', '.join(f'trial {t} rep {r}' for t, r in pairs))
@@ -4687,10 +5258,13 @@ class ManualScoring:
         self.close_editors()
         trials = sorted({t for t, _ in self.saved_pairs()})
         backup = None
+        stamp = f'{datetime.datetime.now():%Y%m%d-%H%M%S}'
         if os.path.exists(self.rescore_csv):
-            backup = (f'{self.rescore_csv}.bak-'
-                      f'{datetime.datetime.now():%Y%m%d-%H%M%S}')
+            backup = f'{self.rescore_csv}.bak-{stamp}'
             os.replace(self.rescore_csv, backup)
+        if self.steps_csv and os.path.exists(self.steps_csv):
+            os.replace(self.steps_csv, f'{self.steps_csv}.bak-{stamp}')
+        MANUAL_STEPS.clear()
         self.sync(trials=trials)
         removed = 0                       # stale figures (also when the file was
         if next(iter(self.feet.values())).file_path:   # moved aside already)
@@ -4738,3 +5312,62 @@ class ManualScoring:
             session_tag=self.session_tag, out_csv=self.rescore_csv,
             resnug=self.resnug, **kwargs),
             on_existing)
+
+    def add_steps(self, pairs, search_window_s=0.25, max_vm_mps=0.50,
+                  on_existing='rescore', **kwargs):
+        """G5: Open the interactive click-to-add-missing-step figure for each
+        (trial, rep). Clicking near a missing step snaps within ±search_window_s
+        to low foot velocity (<= max_vm_mps), infers L/R from the succeeding
+        (or preceding) step, and updates the bout live."""
+        return self._open(pairs, lambda t, r: [manual_add_steps(
+            self.feet, self.corrected, trial=t, rep=r,
+            session_tag=self.session_tag, steps_csv=self.steps_csv,
+            resnug=self.resnug, search_window_s=search_window_s,
+            max_vm_mps=max_vm_mps, **kwargs)],
+            on_existing)
+
+    def add_step(self, trial, rep, person, time_s, foot='auto',
+                 search_window_s=0.25, max_vm_mps=0.50, relative=True):
+        """Programmatic G5 helper: snap & add one missing step for a bout.
+
+        `time_s` is relative to snug gait start (t=0 on the figures) when
+        `relative=True`, or in absolute session seconds when `relative=False`.
+        """
+        trial, rep, person = self._check_bout(trial, rep, person)
+        self.close_editors()
+        c = self.corrected
+        sel = ((c['trial'] == trial) & (c['rep'] == rep)
+               & c['walker'].astype(str).str.endswith(person))
+        if not sel.any():
+            raise ValueError(f'no row for trial {trial} rep {rep} person {person}')
+        row = c[sel].iloc[0]
+        if pd.isna(row['start_s']) or pd.isna(row['stop_s']):
+            raise ValueError(f'trial {trial} rep {rep} person {person} has no window')
+        pairs = feet_pairs_from_labels(self.feet)
+        subject = 's1' if person == 'a' else 's2'
+        res = bout_sync_strides_steps(
+            pairs, subject,
+            int(float(row['start_s']) / self.period),
+            int(float(row['stop_s']) / self.period), self.period,
+            manual=bool(row.get('manual', False) == True),
+            resnug=self.resnug,
+            expected_m=(float(row['distance_m'])
+                        if pd.notna(row.get('distance_m')) else None),
+            extra_touchdowns_s=_extra_touchdowns_s(row))
+        t_click = (float(time_s) if relative
+                   else float(time_s) - res['t0_abs'] * self.period)
+        got = resolve_added_step(
+            res, t_click, foot=foot,
+            search_window_s=search_window_s, max_vm_mps=max_vm_mps)
+        if not got.get('ok'):
+            raise ValueError(got.get('reason', 'could not add step'))
+        save_manual_steps(self.steps_csv, [{
+            'trial': trial, 'rep': rep, 'person': person,
+            'foot': got['foot'], 'time_s': round(got['time_s'], 4),
+        }])
+        self.sync(trials=[trial])
+        print(f"added {got['foot'].upper()} step on trial {trial} rep {rep} "
+              f"person {person.upper()} at t={got['t_rel_s']:+.2f}s "
+              f"(session {got['time_s']:.3f}s, |V|={got['vm']:.2f} m/s; "
+              f"{got['inferred_from']})")
+        return got

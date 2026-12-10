@@ -337,7 +337,7 @@ def acc_tilt(A: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
     accel_phi[valid_angles_phi] = -np.arcsin(accel_phi[valid_angles_phi])
     return accel_phi, accel_theta
 
-def foot_fall(W: np.ndarray, A: np.ndarray, period: float, W_FF: Optional[float] = None, A_FF: Optional[float] = None, T_FF: Optional[float] = None, MAX_T_FF: Optional[float] = None) -> Tuple[np.ndarray, np.ndarray]:
+def foot_fall(W: np.ndarray, A: np.ndarray, period: float, W_FF: Optional[float] = None, A_FF: Optional[float] = None, T_FF: Optional[float] = None, MAX_T_FF: Optional[float] = None, min_stance_s: float = 0.05) -> Tuple[np.ndarray, np.ndarray]:
     if W_FF is None:
         W_FF = 30
     if A_FF is None:
@@ -352,10 +352,20 @@ def foot_fall(W: np.ndarray, A: np.ndarray, period: float, W_FF: Optional[float]
         MAX_T_FF = int(MAX_T_FF / period)
     Wm = np.sqrt(np.sum(W ** 2, axis=1)) * 180 / np.pi / period
     Am = np.sqrt(np.sum(A ** 2, axis=1)) - GRAVITY
-    low_motion = np.where((Wm < W_FF) & (np.abs(Am) < A_FF))[0]
     N = W.shape[0]
-    stationary_periods = np.zeros(N, dtype=bool)
-    stationary_periods[low_motion] = True
+    raw_stat = (Wm < W_FF) & (np.abs(Am) < A_FF)
+    stationary_periods = raw_stat.copy()
+    if min_stance_s and min_stance_s > 0:
+        min_n = max(1, int(round(min_stance_s / period)))
+        if min_n > 1:
+            padded = np.r_[False, stationary_periods, False]
+            edges = np.flatnonzero(padded[1:] != padded[:-1])
+            for sa, sb in zip(edges[0::2], edges[1::2]):
+                if sb - sa < min_n:
+                    stationary_periods[sa:sb] = False
+            if not np.any(stationary_periods) and np.any(raw_stat):
+                stationary_periods = raw_stat
+    low_motion = np.where(stationary_periods)[0]
     diff_low_motion = np.diff(low_motion)
     valid_FF = np.where(diff_low_motion > T_FF)[0]
     start_FF = low_motion[np.concatenate(([0], valid_FF + 1))]
@@ -1705,7 +1715,8 @@ def steps_from_footfalls(left_info: 'FootTrajectory', right_info: 'FootTrajector
                        anchor_mode: str = 'auto',
                        start_high: Optional[float] = None,
                        start_low: Optional[float] = None,
-                       force_snap: Optional[int] = None) -> Dict[str, Any]:
+                       force_snap: Optional[int] = None,
+                       extra_touchdowns: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Segment steps from the merged foot-CONTACT train of the two feet, taking
     speed from the validated per-foot strides and placing both feet in one frame.
 
@@ -1782,6 +1793,14 @@ def steps_from_footfalls(left_info: 'FootTrajectory', right_info: 'FootTrajector
         return np.unique(td[ff]).astype(int) if ff.size else np.array([], int)
 
     L_td, R_td = touchdowns_of(left_info), touchdowns_of(right_info)
+    if extra_touchdowns:
+        n_l, n_r = len(left_info.Vm), len(right_info.Vm)
+        el = [int(i) for i in extra_touchdowns.get('left', []) if 0 <= int(i) < n_l]
+        er = [int(i) for i in extra_touchdowns.get('right', []) if 0 <= int(i) < n_r]
+        if el:
+            L_td = np.unique(np.concatenate([L_td, np.array(el, dtype=int)]))
+        if er:
+            R_td = np.unique(np.concatenate([R_td, np.array(er, dtype=int)]))
     if len(L_td) == 0 or len(R_td) == 0:
         return _empty_steps()
     P_map = {'left': left_info.P, 'right': right_info.P}
